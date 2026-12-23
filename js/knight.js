@@ -201,7 +201,8 @@ const RP = new Float64Array(NP * 3), LP = new Float64Array(NP * 3), spring = (s,
 export class Army {
   constructor(max, mats, q = 1) {
     this.max = max; this.rows = max + 48; this.data = new Float32Array(NB * 3 * 4 * this.rows); this.tex = new T.DataTexture(this.data, NB * 3, this.rows, T.RGBAFormat, T.FloatType); this.tex.needsUpdate = true;
-    this.state = Array.from({ length: this.rows }, () => null); this.dead = 0; this.group = new T.Group(); this.lods = [buildBody(q), buildBody(.5 * q), buildBody(.24)].map(g => this.make(g, mats)); this.u = { tBones: { value: this.tex } };
+    this.state = Array.from({ length: this.rows }, () => null); this.dead = 0; this.group = new T.Group(); this.lods = [buildBody(q), buildBody(.5 * q), buildBody(.24)].map(g => this.make(g, mats)); const far = this.lods[2]; for (const l of this.lods) for (const m of l.meshes) m.castShadow = l === far; for (const m of far.meshes) { m.onBeforeShadow = () => { m.geometry.instanceCount = far.cast; }; m.onAfterShadow = () => { m.geometry.instanceCount = far.n; }; } // the simplest body casts everyone's shadow
+    this.u = { tBones: { value: this.tex } };
     for (const m of new Set(Object.values(mats))) skinMaterial(m, this.tex);
     this.depth = new T.MeshDepthMaterial({ side: T.DoubleSide }); skinMaterial(this.depth, this.tex); for (const l of this.lods) for (const m of l.meshes) m.customDepthMaterial = this.depth;
   }
@@ -323,7 +324,8 @@ export class Army {
     return [R0 + L0 * 10 + back * 100 + tier * 1000 + hip * 10000, u.helm]; }
   begin() { for (const l of this.lods) l.n = 0; }
   add(row, lod, bits, helm, team, seed, dirt, flash) { const l = this.lods[lod], n = l.n++ * 4; l.A.array[n] = row; l.A.array[n + 1] = bits; l.A.array[n + 2] = helm; l.A.array[n + 3] = team; l.C.array[n] = seed; l.C.array[n + 1] = dirt; l.C.array[n + 2] = flash; l.C.array[n + 3] = 0; }
-  end() { for (const l of this.lods) { l.A.needsUpdate = l.C.needsUpdate = true; for (const m of l.meshes) { m.geometry.instanceCount = l.n; m.visible = l.n > 0; } } this.tex.needsUpdate = true; }
+  end() { const far = this.lods[2]; let k = far.n; for (const l of this.lods) if (l !== far) { far.A.array.set(l.A.array.subarray(0, l.n * 4), k * 4); far.C.array.set(l.C.array.subarray(0, l.n * 4), k * 4); k += l.n; } far.cast = k;
+    for (const l of this.lods) { l.A.needsUpdate = l.C.needsUpdate = true; for (const m of l.meshes) { m.geometry.instanceCount = l.n; m.visible = (l === far ? far.cast : l.n) > 0; } } this.tex.needsUpdate = true; }
 }
 const aimF = new Frame(), F0 = v();
 

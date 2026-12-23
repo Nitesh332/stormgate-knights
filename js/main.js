@@ -80,12 +80,12 @@ function drawArmy(dt) {
     const row = u.id; if (!u.dead && u.wasDead && army.state[row]?.last && !u.fresh) { const l = army.state[row].last; fx.moveLodged(row, army.corpse(row, l, S.time)); army.state[row].cur = null; } u.wasDead = u.dead;
     const d = Math.hypot(u.x - c.x, u.y + 1 - c.y, u.z - c.z); sph.center.set(u.x, u.y + 1, u.z); sph.radius = 2.4; const vis = fr.intersectsSphere(sph); if (!vis && d > 34 && !(u.dead && u.deadT < 2)) { continue; }
     if (d < 70 || (u.id + frameN) % 2 || !army.state[row]) army.pose(row, u, d < 70 ? dt : dt * 2, S.time, S);
-    const [b, h] = lookOf(u), lod = d < 13 * Q.lod ? 0 : d < 36 * Q.lod ? 1 : 2, team = u.team, dirt = clamp(.3 + u.skin * .5 + (u.dead ? .3 : 0), 0, 1), fl = !u.dead && u.hurtT > .2 ? .07 : 0, helm = mine(u) ? 1 : h; army.add(row, lod, b, helm, team, u.skin, dirt, fl); if (u.dead) army.state[row].last = [b, helm, team, u.skin, dirt, u.x, u.y, u.z];
+    const [b, h] = lookOf(u), lod = d < 13 * Q.lod || mine(u) ? 0 : d < 36 * Q.lod ? 1 : 2, team = u.team, dirt = clamp(.3 + u.skin * .5 + (u.dead ? .3 : 0), 0, 1), fl = !u.dead && u.hurtT > .2 ? .07 : 0, helm = mine(u) ? 1 : h; army.add(row, lod, b, helm, team, u.skin, dirt, fl); if (u.dead) army.state[row].last = [b, helm, team, u.skin, dirt, u.x, u.y, u.z];
     if (u.act?.k === 'atk' && u.act.rel && u.act.bn == null && u.act.t < u.act.wu + u.act.cut && d < 30 && !u.disarmed && u.prim !== 'fists') tips.push([u.id, army.state[row]]);
     if (!u.dead && d < 26) { const s = army.state[row], st = Math.floor(s.ph / Math.PI); if (st !== s.step) { s.step = st; if (u.spd > 1.5) { Snd.play('step', u.x, u.z, mine(u) ? .5 : .7); if (u.spd > 4 && S.map.surf(u.x, u.z).mud > .3) fx.dust(u.x, u.y, u.z, 1, .5, .12, .22); } } if (u.burn > 0) fx.fire(u.x, u.y + .9, u.z, .3); }
     if (!u.dead && d < 9) seen.push(u);
   }
-  for (let r = army.max; r < army.rows; r++) { const s = army.state[r]; if (!s?.inst) continue; const [b, h, t, k, dr, x, y, z] = s.inst; if (S.time - s.t > 75) continue; const d = Math.hypot(x - c.x, z - c.z); sph.center.set(x, y, z); if (!fr.intersectsSphere(sph) && d > 20) continue; army.add(r, d < 9 ? 0 : d < 30 ? 1 : 2, b, h, t, k, dr, 0); }
+  for (let r = army.max; r < army.rows; r++) { const s = army.state[r]; if (!s?.inst) continue; const [b, h, t, k, dr, x, y, z] = s.inst; if (S.time - s.t > 75) continue; const d = Math.hypot(x - c.x, z - c.z); sph.center.set(x, y, z); if (!fr.intersectsSphere(sph) && d > 20) continue; army.add(r, d < 7 * Q.lod ? 0 : d < 26 * Q.lod ? 1 : 2, b, h, t, k, dr, 0); }
   army.end();
 }
 
@@ -186,7 +186,7 @@ function tick(dt) {
   const p = P(); if (p && mode === 'play') { if (p.dead && !S.over) { deadT += dt; if (deadT > 2.6) { if (S.tickets[p.team] > 0) { mode = 'dead'; clearIn(); arm(true); } } } }
   if (S.over) { overT -= dt; if (overT <= 0) { if (mode === 'title') backdrop(); else if (mode === 'play' || mode === 'dead') finish(); } }
   camera(dt); drawArmy(sdt); syncItems(); fx.step(sdt, S, cam.position, tips, army); W.up.t.value += sdt; hurtFx *= Math.exp(-2.2 * dt); const o = pipe.outM.uniforms, low = p && !p.dead && mode === 'play' ? smooth(35, 5, p.hp) : 0; o.hurt.value = clamp(hurtFx + low * (.35 + .12 * Math.sin(S.time * 5)), 0, 1); o.time.value = frameN % 61; const gy = p?.dead && mode !== 'title' ? .75 : 0; o.grey.value += (gy - o.grey.value) * (1 - Math.exp(-3 * dt)); o.ex.value = 1.08;
-  Snd.listen(cam.position.x, cam.position.z, Math.atan2(-cam.matrixWorld.elements[8], -cam.matrixWorld.elements[10])); if (mode === 'play') Snd.drums(sdt, clamp(seen.length / 8, .25, 1)); renderer.info.reset(); pipe.render(scene, cam); hud();
+  Snd.listen(cam.position.x, cam.position.z, Math.atan2(-cam.matrixWorld.elements[8], -cam.matrixWorld.elements[10])); if (mode === 'play') Snd.drums(sdt, clamp(seen.length / 8, .25, 1)); renderer.info.reset(); renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = Q.every === 1 || frameN % Q.every === 0 || mode !== 'play'; pipe.render(scene, cam); hud();
 }
 function frame(t) { requestAnimationFrame(frame); const dt = Math.min(.1, (t - lt) / 1000 || 0); lt = t; if (!S || window.__hold) return; const a = performance.now(); tick(dt); perf.cpu += performance.now() - a; perf.n++; perf.t += dt; if (perf.t > 1) { perf.fps = perf.n / perf.t; perf.ms = perf.cpu / perf.n; if (mode === 'play' && document.hasFocus() && adapt.second(perf.fps)) resize(); perf.scale = adapt.scale; perf.n = perf.t = perf.cpu = 0; } }
 Snd.setSound(cfg.snd);
