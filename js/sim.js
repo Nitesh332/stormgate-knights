@@ -1,15 +1,16 @@
 // The battle itself: soldiers, weapons, flags, AI. No rendering, so it also runs headless in tests.
 import { MAPS, buildNav, clamp, HALF, SEA } from './maps.js';
+import { EDGE, bladeWorld, isStab, jab, jabHand, progress, styles, swingPose } from './swing.js';
 export const TAU = Math.PI * 2;
 export const adiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
 const hyp = Math.hypot, G9 = 9.8;
 
 export const WEAPONS = {
-  longsword: { n: 'Two-handed longsword', d: 'Wide, versatile swings.', dmg: 44, reach: 2.45, arc: 1.7, wind: .36, rec: .4, st: 15, two: 1, spd: 1 },
-  sword: { n: 'One-handed sword', d: 'Fast cuts. Pairs with a shield.', dmg: 31, reach: 2.05, arc: 1.5, wind: .24, rec: .3, st: 10, spd: 1.04 },
-  mace: { n: 'Flanged mace', d: 'Hold to knock down foes struck from behind.', dmg: 38, reach: 1.9, arc: 1.4, wind: .33, rec: .36, st: 13, spd: 1.02 },
-  fists: { n: 'Fists', d: 'You move much faster.', dmg: 15, reach: 1.45, arc: 1.2, wind: .15, rec: .2, st: 6, spd: 1.2 },
-  spear: { n: 'Long spear', d: 'Keeps enemies at a distance.', dmg: 37, reach: 3.25, arc: .55, wind: .35, rec: .38, st: 13, two: 1, spd: .98, cost: 3000 }
+  longsword: { n: 'Two-handed longsword', d: 'Wide, versatile swings.', dmg: 44, reach: 2.05, cut: .3, wind: .36, rec: .36, st: 15, two: 1, spd: 1 },
+  sword: { n: 'One-handed sword', d: 'Fast cuts. Pairs with a shield.', dmg: 31, reach: 1.8, cut: .24, wind: .25, rec: .27, st: 10, spd: 1.04 },
+  mace: { n: 'Flanged mace', d: 'Hold to knock down foes struck from behind.', dmg: 38, reach: 1.6, cut: .27, wind: .34, rec: .33, st: 13, spd: 1.02 },
+  fists: { n: 'Fists', d: 'You move much faster.', dmg: 15, reach: 1.08, cut: .17, wind: .15, rec: .17, st: 6, spd: 1.2 },
+  spear: { n: 'Long spear', d: 'Keeps enemies at a distance.', dmg: 37, reach: 2.75, cut: .23, wind: .35, rec: .36, st: 13, two: 1, spd: .98, cost: 3000 }
 };
 export const SECOND = {
   bow: { n: 'Longbow', d: 'Quick to draw, best up close.', dmg: 46, v: 46, draw: .7, rel: .45, ammo: 20 },
@@ -81,29 +82,32 @@ export function createBattle(opt = {}) {
     if (by && by.team !== u.team) { by.kills++; by.score += 100; }
     S.emit('die', { u, by });
   }
-  function hurt(u, dmg, by, ang, kb = 0, src = 'blade') {
+  function hurt(u, dmg, by, ang, kb = 0, src = 'blade', c = null) {
     if (u.dead || u.inv > 0 || S.over) return false;
     if (by && !by.ai) dmg *= 1.1; else if (u === S.player) dmg *= .5 + skill * .5;
     if (by && by.buff > 0) dmg *= 1.2;
-    u.hp -= dmg; u.hurtT = .3; u.kx += Math.sin(ang) * kb; u.kz += Math.cos(ang) * kb; u.lastBy = by;
+    u.hp -= dmg; u.hurtT = .3; u.kx += Math.sin(ang) * kb; u.kz += Math.cos(ang) * kb; u.lastBy = by; if (src !== 'burn') knock(u, c, ang, .5 + kb * .22);
     if (u.act && (u.act.k === 'use' || u.act.k === 'draw')) u.act = null;
-    S.emit('hurt', { u, by, dmg, ang, src });
+    S.emit('hurt', { u, by, dmg, ang, src, c });
     if (u.hp <= 0) { u.hp = 0; kill(u, by, ang); } else if (u.ai && by && !by.dead && (!u.tgt || rnd() < .35)) u.tgt = by;
     return true;
   }
+  // remember where and how hard a body was struck, so it can be drawn giving way there
+  function knock(u, c, ang, m) { const l = c ? hyp(c.vx, c.vy, c.vz) || 1 : 1; u.hitN = (u.hitN || 0) + 1; u.hit = c ? { x: c.x, y: c.y, z: c.z, dx: c.vx / l * .75 + Math.sin(ang) * .45, dy: c.vy / l * .6, dz: c.vz / l * .75 + Math.cos(ang) * .45, m } : { x: u.x, y: u.y + 1.15, z: u.z, dx: Math.sin(ang), dy: .1, dz: Math.cos(ang), m }; }
   const stun = (u, t) => { u.act = { k: 'stun', t: 0, dur: t }; u.block = false; }, down = u => { u.act = { k: 'down', t: 0, dur: 1.9 }; u.block = false; S.emit('down', { u }); };
   // ang = direction the blow travels. Returns what happened.
-  function strike(a, b, ang, w, heavy) {
+  function strike(a, b, ang, w, heavy, c = null) {
+    const pow = c ? c.pow : 1;
     const front = Math.abs(adiff(b.yaw, ang + Math.PI)) < (usesShield(b) ? 1.35 : 1.05);
     if (b.block && front && !b.dead) {
-      if (b.blkT < .22) { stun(a, .85); b.st = Math.min(100, b.st + 15); S.emit('parry', { u: b, by: a }); return 'parry'; }
-      b.st -= (w.dmg * .62) * (heavy ? 1.9 : 1) * (usesShield(b) ? .55 : 1); b.stD = .7; b.kx += Math.sin(ang) * 1.6; b.kz += Math.cos(ang) * 1.6;
-      if (b.st <= 0) { b.st = 0; stun(b, .9); S.emit('break', { u: b, by: a }); return 'break'; }
-      S.emit('clang', { u: b, by: a }); return 'block';
+      if (b.blkT < .22) { stun(a, .85); b.st = Math.min(100, b.st + 15); knock(b, c, ang, .35); S.emit('parry', { u: b, by: a, c }); return 'parry'; }
+      knock(b, c, ang, heavy ? 1.1 : .6); b.st -= (w.dmg * .62) * (heavy ? 1.9 : 1) * (usesShield(b) ? .55 : 1); b.stD = .7; const push = heavy ? 2.8 : 1.5; b.kx += Math.sin(ang) * push; b.kz += Math.cos(ang) * push;
+      if (b.st <= 0) { b.st = 0; stun(b, .9); S.emit('break', { u: b, by: a, c }); return 'break'; }
+      S.emit('clang', { u: b, by: a, c }); return 'block';
     }
     const behind = Math.abs(adiff(b.yaw, ang)) < 1.1, lying = b.act?.k === 'down';
-    const did = hurt(b, w.dmg * (heavy ? 1.65 : 1) * (behind ? 1.25 : 1) * (lying ? 1.3 : 1), a, ang, heavy ? 5 : 2.4);
-    if (did && !b.dead) { if (heavy && behind && a.prim === 'mace' && !a.disarmed) down(b); else if (b.act?.k !== 'down' && (heavy || !(b.act?.k === 'atk' && b.act.t > b.act.wind * .6))) stun(b, heavy ? .5 : .26); }
+    const did = hurt(b, w.dmg * (heavy ? 1.65 : 1) * (behind ? 1.25 : 1) * (lying ? 1.3 : 1) * pow, a, c && !c.stab ? ang + clamp(adiff(Math.atan2(c.vx, c.vz), ang), -.7, .7) : ang, (heavy ? 4.6 : 2.2) * (w === WEAPONS.mace ? 1.25 : 1), 'blade', c);
+    if (did && !b.dead) { if (heavy && behind && a.prim === 'mace' && !a.disarmed) down(b); else if (b.act?.k !== 'down' && (heavy || !(b.act?.k === 'atk' && b.act.t > b.act.wind * .6))) stun(b, heavy ? .55 : .2 + .1 * pow); }
     return did ? 'hit' : 'miss';
   }
   function boom(x, y, z, r, dmg, by, team) {
@@ -119,9 +123,9 @@ export function createBattle(opt = {}) {
     attack(u) { // begins a swing. While u.hold stays true it charges into a heavy blow
       if (u.act || u.dead || u.rel > 0 && ranged(u)) return false; const rg = ranged(u);
       if (rg) { if (u.ammo <= 0) return false; u.act = { k: 'draw', t: 0, dur: rg.draw }; u.block = false; return true; }
-      const w = weap(u); if (u.st < 4) return false; u.combo = u.comboT > 0 ? (u.combo + 1) % 3 : 0; u.block = false;
+      const w = weap(u); if (u.st < 4) return false; const ns = styles(u.disarmed ? 'fists' : u.prim).length; u.combo = u.comboT > 0 ? (u.combo + 1) % Math.min(3, ns) : u.ai ? rnd() * Math.min(3, ns) | 0 : 0; if (u === S.player && S.inp.dir != null) u.combo = S.inp.dir % ns; else if (u.ai && ns > 3 && rnd() < .14) u.combo = 3; u.block = false;
       const slow = (u.st < 20 ? 1.3 : 1) * (u.buff > 0 ? .85 : 1);
-      u.act = { k: 'atk', t: 0, wind: w.wind * slow, rec: w.rec * slow, n: u.combo, heavy: false, charge: 0, hit: null, w }; u.st -= w.st; u.stD = .55; return true;
+      u.act = { k: 'atk', t: 0, wind: w.wind * slow, wu: w.wind * .8 * slow, cut: w.cut * slow, rec: w.rec * slow, n: u.combo, heavy: false, charge: 0, hit: new Set(), pow: 1, drag: 0, w }; u.st -= w.st; u.stD = .55; return true;
     },
     loose(u) { const rg = ranged(u); if (!rg || u.act?.k !== 'draw') return; const p = clamp(u.act.t / rg.draw, 0, 1); u.act = null; if (p < .35) return; u.ammo--; u.rel = rg.rel * (u.ai ? 1.9 : 1); const fire = u.fireAmmo > 0; if (fire) u.fireAmmo--;
       shoot(u, { k: u.sec === 'bow' ? 'arrow' : 'bolt', v: rg.v * (.55 + .45 * p), dmg: rg.dmg * (.4 + .6 * p), fire }); S.emit('loose', { u, k: u.sec }); },
@@ -142,21 +146,47 @@ export function createBattle(opt = {}) {
     S.shots.push({ x: u.x + dx * .7, y: u.y + h + dy * .7, z: u.z + dz * .7, vx: dx * o.v, vy: dy * o.v + (o.up || 0), vz: dz * o.v, by: u, team: u.team, t: 0, ...o });
   }
 
+  /* A swing carries the body with it: a short step, longer when a foe is just out of reach */
+  function stepIn(u, a) {
+    let gap = .12, best = a.w.reach + .95; around(u.x, u.z, best, (e, d) => { if (e.team !== u.team && d < best && Math.abs(adiff(Math.atan2(e.x - u.x, e.z - u.z), u.yaw)) < .6) { best = d; gap = clamp(d - a.w.reach * .78, 0, .75); } });
+    const f = (gap + (a.heavy ? .22 : .08)) * 8.5; u.kx += Math.sin(u.yaw) * f; u.kz += Math.cos(u.yaw) * f;
+  }
+  /* Moves the real blade along its path and finds what it touches on the way */
+  const po = new Float64Array(8), bw = new Float64Array(6), near = []; S.blade = (u, a) => { const wn = u.disarmed ? 'fists' : u.prim; swingPose(a, wn, po); if (wn === 'fists' && a.n === 1) { const h = jabHand(jab(a)); po[0] = h[0]; po[1] = h[1]; po[2] = h[2]; } return bladeWorld(u, po, bw); };
+  function sweep(u, a, dt) {
+    const wn = u.disarmed ? 'fists' : u.prim, stab = isStab(wn, a.n), [e0, e1] = EDGE[wn], p1 = progress(a), p0 = a.p ?? 0, n = Math.max(1, Math.ceil((p1 - p0) / .05)), sdt = dt / n, NS = 6; a.pv = a.pv || new Float64Array(NS * 3).fill(NaN);
+    near.length = 0; around(u.x, u.z, a.w.reach + 1.1, (e, d) => { if (e.team !== u.team && !a.hit.has(e.id)) near.push(e); });
+    for (let i = 1; i <= n; i++) {
+      const p = p0 + (p1 - p0) * i / n; a.endP = p; const b = S.blade(u, a); a.endP = undefined; a.p = p; const live = p > .14 && p < .95, spd = .55 + .5 * Math.sin(Math.PI * p);
+      for (let k = NS - 1; k >= 0; k--) {
+        const q = e0 + (e1 - e0) * k / (NS - 1), x = b[0] + b[3] * q, y = b[1] + b[4] * q, z = b[2] + b[5] * q, vx = (x - a.pv[k * 3]) / sdt, vy = (y - a.pv[k * 3 + 1]) / sdt, vz = (z - a.pv[k * 3 + 2]) / sdt; a.pv[k * 3] = x; a.pv[k * 3 + 1] = y; a.pv[k * 3 + 2] = z; if (!live || vx !== vx) continue;
+        if (k > 1 && nav.solidAt(x, y, z)) { a.endP = p; a.bn = 0; S.emit('scrape', { u, x, y, z }); return; } // stone and timber stop a sword
+        for (const e of near) {
+          if (e.dead || a.hit.has(e.id)) continue; const g = Math.atan2(e.x - u.x, e.z - u.z), lie = e.act?.k === 'down', guard = e.block && Math.abs(adiff(e.yaw, g + Math.PI)) < (usesShield(e) ? 1.35 : 1.05);
+          const d = hyp(e.x - x, e.z - z), top = e.y + (lie ? .6 : e.crouch ? 1.38 : 1.86); if (d > (lie ? .65 : guard ? usesShield(e) ? .52 : .44 : y > e.y + 1.5 ? .22 : .3) || y > top || y < e.y - .1) continue;
+          a.hit.add(e.id); const part = lie ? 'body' : y > e.y + 1.5 ? 'head' : y < e.y + .8 ? 'leg' : 'body', close = clamp(((u.vx - e.vx) * Math.sin(g) + (u.vz - e.vz) * Math.cos(g)) * .045, -.15, .25), haft = wn !== 'fists' && (stab ? k < NS - 2 : k === 0);
+          const sh = guard ? 0 : .3, c = { x: x + (e.x - x) * sh, y, z: z + (e.z - z) * sh, vx, vy, vz, part, stab, pow: a.pow * (spd + close) * (haft ? .5 : 1) * (part === 'head' ? 1.4 : part === 'leg' ? .75 : 1) }, r = strike(u, e, g, a.w, a.heavy, c);
+          if (r === 'miss') continue; if (u.act !== a) return;
+          if (r === 'block' || r === 'break') { a.endP = p; a.bn = 0; u.kx -= Math.sin(g) * 1.2; u.kz -= Math.cos(g) * 1.2; return; }
+          a.pow *= .6; a.drag = e.dead ? .035 : a.heavy ? .085 : .06; if (stab || a.pow < .3) { a.endP = p; a.t = a.wu + a.cut; return; } // it cut in; whatever is left carries on
+        }
+      }
+      if (u === S.player && live) for (const it of S.items) if (it.k === 'barrel' && !it.gone && !it.lit) { const q = e0 + (e1 - e0) * .7; if (hyp(it.x - b[0] - b[3] * q, it.z - b[2] - b[5] * q) < .75 && b[1] + b[4] * q < it.y + 1.35) it.lit = .9; }
+    }
+  }
+
   function stepAct(u, dt) {
     const a = u.act; if (!a) return; a.t += dt;
     if (a.k === 'atk') {
-      if (a.t >= a.wind * .8 && u.hold && a.charge < .75 && !a.rel) { a.t = a.wind * .8; a.charge += dt; if (a.charge > .3) a.heavy = true; return; }
-      if (a.t < a.wind * .8) return;
-      if (!a.rel) { a.rel = true; S.emit('swing', { u, heavy: a.heavy }); const f = a.heavy ? 3.4 : 2; u.kx += Math.sin(u.yaw) * f; u.kz += Math.cos(u.yaw) * f; }
-      if (a.t >= a.wind && a.t < a.wind + .13) {
-        a.hit = a.hit || new Set(); const w = a.w, rch = w.reach + (a.heavy ? .25 : 0);
-        around(u.x, u.z, rch + .4, (e, d) => { if (e.team === u.team || a.hit.has(e.id) || a.stop || Math.abs(e.y - u.y) > 1.8) return; const g = Math.atan2(e.x - u.x, e.z - u.z); if (Math.abs(adiff(g, u.yaw)) > w.arc / 2 + .35 / Math.max(d, .5)) return; a.hit.add(e.id); const r = strike(u, e, g, w, a.heavy); if (r !== 'hit' || w.arc < 1) a.stop = true; });
-        if (u.act !== a) return;
-        for (const it of S.items) if (it.k === 'barrel' && !it.gone && !it.lit && u === S.player && hyp(it.x - u.x, it.z - u.z) < rch + .3 && Math.abs(adiff(Math.atan2(it.x - u.x, it.z - u.z), u.yaw)) < 1) it.lit = .9;
-      }
-      if (a.t > a.wind + .13 + a.rec) { u.act = null; u.comboT = .45; }
+      if (a.bn != null) { a.bn += dt; if (a.bn > .46) { u.act = null; u.comboT = .2; } return; }
+      if (a.drag > 0) { const d = Math.min(dt, a.drag); a.drag -= d; a.t -= d * .86; } // the blade bites and slows
+      if (a.t >= a.wu && u.hold && a.charge < .75 && !a.rel) { a.t = a.wu; a.charge += dt; if (a.charge > .3) a.heavy = true; return; }
+      if (a.t < a.wu) return;
+      if (!a.rel) { a.rel = true; S.emit('swing', { u, heavy: a.heavy }); stepIn(u, a); }
+      if (a.p !== 1 && a.endP == null) sweep(u, a, dt); if (u.act !== a || a.bn != null) return;
+      if (a.t > a.wu + a.cut + a.rec) { u.act = null; u.comboT = .45; }
     } else if (a.k === 'draw') { if (u.ai && a.t >= a.dur + .15) A.loose(u); }
-    else if (a.k === 'kick') { if (!a.hit && a.t > .22) { a.hit = true; around(u.x, u.z, 1.9, e => { if (e.team === u.team) return; const g = Math.atan2(e.x - u.x, e.z - u.z); if (Math.abs(adiff(g, u.yaw)) > .8) return; const b = e.block; if (hurt(e, 8, u, g, 6, 'kick') && !e.dead) { stun(e, b ? 1.1 : .45); S.emit('kick', { u: e, by: u }); } }); } if (a.t > a.dur) u.act = null; }
+    else if (a.k === 'kick') { if (!a.hit && a.t > .22) { a.hit = true; around(u.x, u.z, 1.9, e => { if (e.team === u.team) return; const g = Math.atan2(e.x - u.x, e.z - u.z); if (Math.abs(adiff(g, u.yaw)) > .8) return; const b = e.block; if (hurt(e, 8, u, g, 5.5, 'kick', { x: e.x, y: e.y + .95, z: e.z, vx: Math.sin(g), vy: .1, vz: Math.cos(g) }) && !e.dead) { stun(e, b ? 1.1 : .45); S.emit('kick', { u: e, by: u }); } }); } if (a.t > a.dur) u.act = null; }
     else if (a.k === 'throw') { if (!a.done && a.t > .3) { a.done = true; if (a.what === 'weapon') { shoot(u, { k: 'weapon', w: u.prim, v: 19, dmg: 70, up: 1.2 }); u.disarmed = true; } else { u.thr.c--; a.what === 'knives' ? shoot(u, { k: 'knife', v: 26, dmg: 34, up: .8 }) : shoot(u, { k: 'fireball', v: 19, dmg: 10, up: 2 }); } S.emit('throw', { u, k: a.what }); } if (a.t > a.dur) u.act = null; }
     else if (a.k === 'use') {
       if (!a.done && a.t > .45) { a.done = true; const fx = u.x + Math.sin(u.yaw) * 1.1, fz = u.z + Math.cos(u.yaw) * 1.1, y = nav.h(fx, fz), it = o => S.items.push({ x: fx, z: fz, y, team: u.team, by: u, rot: u.yaw, ...o });
@@ -176,7 +206,7 @@ export function createBattle(opt = {}) {
     let sp = (u.runN ? 5.7 : 3.1) * (u.slot === 1 ? w.spd : 1.02) * (u.sec === 'shield' && u.slot === 2 ? 1.06 : 1);
     if (u.crouch) sp *= .5; if (u.block) sp *= .62; if (fwd < -.2) sp *= .75; if (k === 'atk') sp *= .72; if (k === 'draw' || k === 'use') sp *= .45; if (k === 'stun' || k === 'kick') sp *= .15; if (k === 'down') sp = 0; if (k === 'cry') sp *= .4; if (u.buff > 0) sp *= 1.08;
     if (u.runN) { u.st -= 7 * dt; u.stD = Math.max(u.stD, .3); }
-    const c = 1 - Math.exp(-(l > .1 ? 9 : 12) * dt); u.vx += (mx * sp - u.vx) * c; u.vz += (mz * sp - u.vz) * c;
+    const c = 1 - Math.exp(-(l > .1 ? 7.5 : 10) * dt); u.vx += (mx * sp - u.vx) * c; u.vz += (mz * sp - u.vz) * c;
     const q = Math.exp(-7 * dt); u.kx *= q; u.kz *= q;
     tmp.x = u.x + (u.vx + u.kx) * dt; tmp.z = u.z + (u.vz + u.kz) * dt; nav.collide(tmp, u.r);
     const ok = (x, z) => { const y = nav.h(x, z), d = hyp(x - u.x, z - u.z); return y > SEA + .15 && (y - u.y) < d * 1.25 + .02; };
@@ -204,7 +234,7 @@ export function createBattle(opt = {}) {
     if (t && u.thr?.c && u.d > 5 && u.d < 13 && u.los && rnd() < .04 && !u.act && u.slot === 1) { aim(u, t, 26, .8); A.hurl(u); }
     // read the foe: block, or kick a guard open
     u.wantBlock = false;
-    if (t && u.d < 4 && u.slot === 1) { const ta = t.act; if (ta?.k === 'atk' && !ta.stop && ta.t < ta.wind + .1 && Math.abs(adiff(Math.atan2(u.x - t.x, u.z - t.z), t.yaw)) < .9) { if (u.guess !== ta) { u.guess = ta; u.guessOk = rnd() < .22 + u.skill * .6; } u.wantBlock = u.guessOk; } else if (usesShield(u) && u.atkCd > .25 && rnd() < .5) u.wantBlock = true; if (t.block && u.d < 1.7 && rnd() < .06 + u.skill * .1) A.kick(u); }
+    if (t && u.d < 4 && u.slot === 1) { const ta = t.act; if (ta?.k === 'atk' && !ta.stop && ta.bn == null && ta.t < ta.wu + ta.cut * .7 && Math.abs(adiff(Math.atan2(u.x - t.x, u.z - t.z), t.yaw)) < .9) { if (u.guess !== ta) { u.guess = ta; u.guessOk = rnd() < .22 + u.skill * .6; } u.wantBlock = u.guessOk; } else if (usesShield(u) && u.atkCd > .25 && rnd() < .5) u.wantBlock = true; if (t.block && u.d < 1.7 && rnd() < .06 + u.skill * .1) A.kick(u); }
     else if (usesShield(u) && t && ranged(t) && u.d < 30) u.wantBlock = true;
   }
   function aim(u, t, v, up = 0) { const d = Math.max(.1, hyp(t.x - u.x, t.z - u.z)), T = d / v, e = (1.15 - u.skill) * .035; const tx = t.x + t.vx * T * .9, tz = t.z + t.vz * T * .9; u.wantYaw = Math.atan2(tx - u.x, tz - u.z) + R(-e, e); const dy = t.y + 1.15 - (u.y + 1.5) + .5 * G9 * T * T - up * T; u.pitch = Math.atan2(dy, d) + R(-e, e) * .6; }
@@ -216,11 +246,11 @@ export function createBattle(opt = {}) {
       if (!u.act && u.rel <= 0 && u.canShoot) A.attack(u); if (u.act?.k === 'draw') aim(u, t, SECOND[u.sec].v); else u.wantYaw = Math.atan2(t.x - u.x, t.z - u.z);
       if (u.d > 34) { mx = Math.sin(u.wantYaw) * .7; mz = Math.cos(u.wantYaw) * .7; }
     } else if (t && u.los && (u.d < 12 || !S.flags[u.obj] || u.d < 5)) {
-      const g = Math.atan2(t.x - u.x, t.z - u.z), w = weap(u), want = w.reach * .82; u.wantYaw = g; const s = Math.sin(g), c = Math.cos(g);
+      const g = Math.atan2(t.x - u.x, t.z - u.z), w = weap(u), want = w.reach * .88; u.wantYaw = g; u.pitch = Math.atan2(t.y - u.y - (t.act?.k === 'down' ? .75 : 0), Math.max(u.d, .8)); const s = Math.sin(g), c = Math.cos(g);
       const go = u.atkCd < .35 ? want : want + 1.2;
       if (u.d > go) { const f = u.d > 4.5 ? 1 : .8; mx = s * f; mz = c * f; run = u.d > 5 && u.st > 25; } else if (u.d < go * .6) { mx = -s * .7; mz = -c * .7; }
       if (u.d < 5) { mx += c * u.side * .38; mz -= s * u.side * .38; if (rnd() < dt * .5) u.side *= -1; }
-      if (!u.act && u.atkCd <= 0 && u.d < w.reach + .15 && !u.block && u.st > 18 && Math.abs(adiff(g, u.yaw)) < .5) { if (A.attack(u)) { u.heavyAI = rnd() < .16; u.atkCd = w.wind + w.rec + (rnd() < .35 + u.skill * .25 ? .05 : R(.45, 1.5) * (1.4 - u.skill * .7)); } }
+      if (!u.act && u.atkCd <= 0 && u.d < w.reach + .15 && !u.block && u.st > 18 && Math.abs(adiff(g, u.yaw)) < .5) { if (A.attack(u)) { u.heavyAI = rnd() < .16; u.atkCd = w.wind * .8 + w.cut + w.rec + (rnd() < .35 + u.skill * .25 ? .05 : R(.45, 1.5) * (1.4 - u.skill * .7)); } }
       u.hold = u.heavyAI && u.act?.k === 'atk' && u.act.charge < .5;
     } else {
       const f = S.flags[u.obj], p = S.player;
@@ -238,7 +268,7 @@ export function createBattle(opt = {}) {
   }
   function stepPlayer(p, dt) {
     const I = S.inp; p.mvx = I.mx; p.mvz = I.mz; p.wantRun = I.run; p.crouch = I.crouch && !I.run; p.pitch = I.pitch;
-    if (p.act?.k !== 'down') p.yaw += clamp(adiff(I.yaw, p.yaw), -14 * dt, 14 * dt);
+    if (p.act?.k !== 'down') { const cutting = p.act?.k === 'atk' && p.act.rel, lim = (cutting ? 3.2 : p.act?.k === 'stun' ? 5 : 13) * dt; p.yaw += clamp(adiff(I.yaw, p.yaw), -lim, lim); }
     if (p.wantSlot && (!p.act || p.act.k === 'draw')) { A.slot(p, p.wantSlot); p.wantSlot = 0; } const rg = ranged(p); p.hold = I.atk;
     if (I.atkP > 0) { I.atkP -= dt; if (A.attack(p)) I.atkP = 0; }
     if (rg && p.act?.k === 'draw' && !I.atk && p.act.t > .3) A.loose(p);
@@ -263,10 +293,10 @@ export function createBattle(opt = {}) {
       const L = hyp(s.vx, s.vy, s.vz) * dt, n = Math.max(1, Math.ceil(L / .35));
       for (let i = 1; i <= n && !s.gone; i++) {
         s.x = px + s.vx * dt * i / n; s.y = py + s.vy * dt * i / n; s.z = pz + s.vz * dt * i / n;
-        around(s.x, s.z, .5, e => { if (s.gone || e.team === s.team || e.inv > 0) return; const lie = e.act?.k === 'down', top = e.y + (lie ? .5 : e.crouch ? 1.3 : 1.88); if (s.y < e.y || s.y > top) return; s.gone = true; const a = Math.atan2(s.vx, s.vz), front = Math.abs(adiff(e.yaw, a + Math.PI)) < 1.1;
+        around(s.x, s.z, .4, e => { if (s.gone || e.team === s.team || e.inv > 0) return; const lie = e.act?.k === 'down', top = e.y + (lie ? .5 : e.crouch ? 1.3 : 1.88); if (s.y < e.y || s.y > top) return; s.gone = true; const a = Math.atan2(s.vx, s.vz), front = Math.abs(adiff(e.yaw, a + Math.PI)) < 1.1;
           if (s.k === 'fireball') return;
-          if ((e.block && front && usesShield(e)) || (e.sec === 'shield' && !usesShield(e) && !front && Math.abs(adiff(e.yaw, a)) < .8 && rnd() < .7)) { S.emit('clang', { u: e, shot: 1 }); return; }
-          const head = s.y > e.y + 1.52 && !e.crouch; hurt(e, s.dmg * (head ? 1.6 : 1), s.by, a, 2.2, s.k); if (head && s.by === S.player) S.emit('head', { u: e }); if (!e.dead) { if (s.fire) { e.burn = 4; e.burnBy = s.by; } if (s.dmg > 30 && !e.act) stun(e, .25); } });
+          if ((e.block && front && usesShield(e)) || (e.sec === 'shield' && !usesShield(e) && !front && Math.abs(adiff(e.yaw, a)) < .8 && rnd() < .7)) { knock(e, { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz }, a, .3); S.emit('lodge', { u: e, s, shield: usesShield(e) ? 1 : 2 }); S.emit('clang', { u: e, shot: 1, c: s }); return; }
+          const head = s.y > e.y + 1.52 && !e.crouch; hurt(e, s.dmg * (head ? 1.6 : 1), s.by, a, 1.8, s.k, { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz }); S.emit('lodge', { u: e, s, shield: 0 }); if (head && s.by === S.player) S.emit('head', { u: e }); if (!e.dead) { if (s.fire) { e.burn = 4; e.burnBy = s.by; } if (s.dmg > 30 && !e.act) stun(e, .25); } });
         if (s.gone) break;
         for (const it of S.items) if (it.k === 'barrel' && !it.gone && !it.lit && hyp(it.x - s.x, it.z - s.z) < .5 && s.y < it.y + 1) { it.lit = .1; s.gone = true; }
         const gy = nav.h(s.x, s.z); if (!s.gone && (s.y < gy || nav.solidAt(s.x, s.y, s.z))) { s.gone = true; S.emit('stick', { s, ground: s.y < gy + .05 }); if (s.k === 'weapon') S.items.push({ k: 'weapon', w: s.w, x: px, z: pz, y: nav.h(px, pz), t: 40, rot: rnd() * TAU }); }

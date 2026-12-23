@@ -1,6 +1,7 @@
 // The soldiers. One detailed armoured body is built in code, then drawn many times.
 // Every body is posed on the CPU each frame (two-bone IK) and skinned on the GPU from a bone texture.
 import * as T from 'three';
+import { GUARD, aimPitch, ease, isStab, jab, jabHand, swingPose } from './swing.js'; import { NP, Ragdoll } from './ragdoll.js';
 import { WEAPONS } from './sim.js';
 import { clamp, noise } from './maps.js';
 
@@ -194,16 +195,8 @@ const root = new Frame();
 
 // Poses for the right hand: position relative to the chest joint, blade direction, body twist and lean
 const K = (x, y, z, dx, dy, dz, tw = 0, le = 0) => [x, y, z, dx, dy, dz, tw, le];
-const GUARD = { longsword: K(-.1, -.02, .3, .12, .9, .42, -.25, .06), sword: K(-.27, -.02, .22, -.05, .85, .5, -.12, .05), mace: K(-.28, .02, .2, -.05, .9, .3, -.12, .05), spear: K(-.2, .02, .06, .12, .12, 1, -.45, .1), fists: K(-.13, .16, .3, 0, 1, .2, -.25, .1) };
-const SW = { // three alternating blows for each kind
-  cut: [[K(-.34, .4, -.06, -.5, .75, -.55, -.75, -.05), K(.0, .2, .56, .1, .3, 1, .1, .2), K(.3, -.12, .3, .9, -.25, .3, .7, .22)],
-    [K(.26, .28, .1, .75, .6, -.35, .75, 0), K(-.05, .12, .56, -.2, .1, 1, .05, .18), K(-.44, -.1, .22, -.95, -.2, .1, -.65, .2)],
-    [K(-.14, .56, -.04, 0, .5, -.9, -.25, -.16), K(-.06, .3, .55, 0, .35, 1, .1, .22), K(.04, -.22, .4, .15, -.6, .8, .25, .42)]],
-  thrust: [[K(-.27, .06, -.22, .1, .02, 1, -.85, -.02), K(-.12, .16, .38, .08, .0, 1, .1, .2), K(-.1, .17, .5, .07, .0, 1, .2, .25)], [K(-.25, .28, -.2, .1, -.18, 1, -.85, -.04), K(-.12, .24, .38, .06, -.15, 1, .1, .2), K(-.1, .22, .5, .05, -.15, 1, .2, .25)], [K(-.27, .06, -.26, .1, .05, 1, -.9, -.02), K(-.12, .18, .4, .08, .02, 1, .15, .24), K(-.1, .19, .54, .07, .02, 1, .3, .3)]],
-  punch: [[K(-.22, .14, .02, 0, 1, .1, -.6, 0), K(-.05, .24, .55, 0, 1, .1, .35, .18), K(-.04, .24, .55, 0, 1, .1, .4, .2)], [K(-.1, .2, .26, 0, 1, .1, .35, 0), K(-.16, .16, .2, 0, 1, .1, -.5, .15), K(-.16, .16, .2, 0, 1, .1, -.5, .15)], [K(-.28, .0, -.04, 0, 1, 0, -.7, .1), K(-.05, .3, .48, 0, .6, .8, .4, .05), K(-.05, .4, .4, 0, .5, .8, .5, 0)]]
-};
 const pk = new Float64Array(8), mixK = (a, b, t) => { for (let i = 0; i < 8; i++) pk[i] = a[i] + (b[i] - a[i]) * t; };
-const ease = t => t * t * (3 - 2 * t);
+const RP = new Float64Array(NP * 3), LP = new Float64Array(NP * 3), spring = (s, k, v, tg, K, D, dt) => { const n = Math.ceil(dt / .012); for (let i = 0, h = dt / n; i < n; i++) { s[v] += ((tg - s[k]) * K - s[v] * D) * h; s[k] += s[v] * h; } };
 
 export class Army {
   constructor(max, mats, q = 1) {
@@ -217,74 +210,100 @@ export class Army {
     let tris = 0; for (const k in geos) { const g = new T.InstancedBufferGeometry(); g.index = geos[k].index; for (const a in geos[k].attributes) g.setAttribute(a, geos[k].attributes[a]); g.setAttribute('iA', A); g.setAttribute('iC', C); g.instanceCount = 0; const m = new T.Mesh(g, mats[k]); m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; meshes.push(m); this.group.add(m); tris += g.index.count / 3; }
     return { A, C, meshes, n: 0, tris };
   }
-  st(row) { return this.state[row] || (this.state[row] = { cur: null, ph: Math.random() * 6, y: 0, amp: 0, dirX: 0, dirZ: 1, skF: 0, skB: 0, skFv: 0, skBv: 0, lt: 0, bl: 0 }); }
+  st(row) { return this.state[row] || (this.state[row] = { cur: null, ph: Math.random() * 6, y: 0, amp: 0, dirX: 0, dirZ: 1, skF: 0, skB: 0, skFv: 0, skBv: 0, lt: 0, bl: 0, bp: 0, bpv: 0, br: 0, brv: 0, bt: 0, btv: 0, hp: 0, hpv: 0, hr: 0, hrv: 0, gb: 0, gbv: 0, lu: 0, hitN: 0, pvx: 0, pvz: 0, ax: 0, az: 0, rag: null }); }
 
   /* Pose one soldier into its row */
   pose(row, u, dt, time, S) {
-    const s = this.st(row), act = u.act, k = act?.k, w = S.weap(u), rg = S.ranged(u), wn = u.disarmed ? 'fists' : u.prim, dead = u.dead ? clamp(u.deadT / .75, 0, 1) : k === 'down' ? clamp(act.t < 1.2 ? act.t / .45 : 1 - (act.t - 1.2) / .7, 0, 1) : 0, fall = ease(dead) * (.8 + .2 * dead);
-    if (u.deaths !== s.life) { s.life = u.deaths; s.cur = null; }
-    if (s.cur && u.dead && u.deadT > 1.1) return; // body has settled
+    const s = this.st(row), act = u.act, k = act?.k, w = S.weap(u), rg = S.ranged(u), wn = u.disarmed ? 'fists' : u.prim, limp = u.dead || k === 'down', rise = k === 'down' ? ease(clamp((act.t - 1.15) / .75, 0, 1)) : 0;
+    if (u.deaths !== s.life) { s.life = u.deaths; if (!u.dead) { s.cur = null; s.rag = null; } }
+    if (!u.dead && s.wasDead) { s.cur = null; s.rag = null; s.hitN = u.hitN || 0; s.bp = s.br = s.bt = s.hp = s.hr = s.gb = s.bpv = s.brv = s.btv = s.hpv = s.hrv = s.gbv = s.lu = 0; } s.wasDead = u.dead;
+    if (!limp) s.rag = null;
+    if (limp && s.rag && !rise) { if (s.rag.done && s.hitN === (u.hitN || 0)) return; this.limp(row, u, s, dt, S); return; } // falling, or at rest
     const spd = u.dead || k === 'down' ? 0 : Math.hypot(u.vx, u.vz), c = Math.cos(u.yaw), sn = Math.sin(u.yaw);
     s.amp += (clamp(spd / 1.2, 0, 1) - s.amp) * (1 - Math.exp(-10 * dt)); if (spd > .3) { const lx = (u.vx * c - u.vz * sn) / spd, lz = (u.vx * sn + u.vz * c) / spd, q = 1 - Math.exp(-9 * dt); s.dirX += (lx - s.dirX) * q; s.dirZ += (lz - s.dirZ) * q; }
     const run = clamp((spd - 2.6) / 2.6, 0, 1), stride = lerp(1.35, 2.5, run); s.ph += spd * dt / stride * Math.PI * 2; const ph = s.ph, amp = s.amp;
     /* target for the weapon hand */
     let tgt = GUARD[wn], rate = 13; mixK(tgt, tgt, 0); if (run > .3 && !act && !u.block) { const r = wn === 'spear' ? K(-.27, -.2, .02, .05, .55, .85, -.1, .16) : wn === 'fists' ? K(-.24, -.08, .12 + Math.sin(ph) * .18, 0, .5, .9, 0, .18) : wn === 'longsword' ? K(-.26, -.12, .14, -.2, .8, -.45, -.2, .2) : K(-.33, -.18, .1 + Math.sin(ph) * .12, -.1, .8, .5, 0, .18); mixK(pk.slice(), r, run); }
-    let pitch = 0, crouch = u.crouch ? .3 : 0, legKick = 0, headP = 0;
-    if (k === 'atk') { const set = wn === 'fists' ? SW.punch : wn === 'spear' ? SW.thrust : SW.cut, a = set[act.n % 3], t = act.t; rate = 26; pitch = clamp(u.pitch, -.6, .5) * .6;
-      if (t < act.wind * .8) mixK(GUARD[wn], a[0], ease(clamp(t / (act.wind * .8), 0, 1))); else if (t < act.wind + .02) mixK(a[0], a[1], clamp((t - act.wind * .8) / (act.wind * .2 + .02), 0, 1)); else if (t < act.wind + .12) mixK(a[1], a[2], clamp((t - act.wind - .02) / .1, 0, 1)); else mixK(a[2], GUARD[wn], ease(clamp((t - act.wind - .16) / (act.rec * .85), 0, 1)));
-      if (act.charge > 0 && !act.rel) { const j = Math.min(1, act.charge * 2); pk[1] += .06 * j + Math.sin(time * 40) * .004; pk[6] *= 1 + .25 * j; } rate = t < act.wind * .8 ? 18 : 40; }
+    let pitch = 0, crouch = u.crouch ? .3 : 0, legKick = 0, headP = 0; if (rise) crouch = .42 * Math.sin(rise * Math.PI);
+    if (k === 'atk') { swingPose(act, wn, pk); pitch = aimPitch(u.pitch); if (act.charge > 0 && !act.rel) { const j = Math.min(1, act.charge * 2); pk[1] += .05 * j + Math.sin(time * 40) * .003; pk[6] *= 1 + .2 * j; } rate = act.rel ? 240 : 17; }
     else if (u.block) mixK(pk, S.usesShield(u) ? K(-.3, .08, .06, -.1, .8, .3, -.55, .14) : wn === 'spear' ? K(-.22, .1, .28, 1, .35, .15, -.1, .1) : wn === 'fists' ? K(-.08, .34, .26, 0, 1, .1, 0, .15) : wn === 'longsword' ? K(-.17, .2, .36, .72, .7, .1, -.05, .05) : K(-.2, .18, .34, .8, .62, .08, -.05, .06), 1);
     else if (k === 'throw') { const t = act.t / act.dur; rate = 24; mixK(K(-.32, .42, -.18, 0, .6, -.8, -.8, -.12), K(-.05, .2, .55, .1, -.1, 1, .5, .3), ease(clamp((t - .4) / .25, 0, 1))); }
     else if (k === 'cry') { rate = 10; mixK(K(-.3, .62, .1, -.1, 1, .1, -.1, -.16), K(-.3, .7, .12, 0, 1, .15, -.1, -.18), Math.sin(act.t * 14) * .5 + .5); headP = -.35; }
     else if (k === 'use') { rate = 12; mixK(GUARD.fists, K(-.14, -.1, .42, .3, .3, .9, 0, .35), ease(Math.sin(clamp(act.t / act.dur, 0, 1) * Math.PI))); }
-    else if (k === 'stun') { rate = 16; const q = Math.sin(clamp(act.t / act.dur, 0, 1) * Math.PI); mixK(GUARD[wn], K(-.36, -.02, .02, -.5, .6, -.3, -.4, -.24), q); headP = -.2 * q; }
+    else if (k === 'stun') { rate = 16; const q = Math.sin(clamp(act.t / act.dur, 0, 1) * Math.PI); mixK(GUARD[wn], K(-.33, -.04, .12, -.4, .7, .1, -.25, -.06), q * .8); }
     else if (k === 'kick') { legKick = Math.sin(clamp(act.t / act.dur, 0, 1) * Math.PI); mixK(GUARD[wn], K(-.28, .05, .12, -.1, .9, .2, -.2, -.2), legKick); }
     if (rg) { const d = k === 'draw' ? ease(clamp(act.t / rg.draw, 0, 1)) : 0; rate = 16; pitch = u.pitch; if (u.sec === 'bow') mixK(K(-.06, -.02, .3, 0, 0, 1, -.5, .02), K(-.13, .3, .0, 0, 0, 1, -1.05, -.02), d); else mixK(K(-.14, .06, .2, .3, .1, 1, -.35, .08), K(-.13, .24, .16, .02, 0, 1, -.45, .06), Math.max(d, u === S.player ? .6 : .3)); if (u.sec === 'crossbow' && u.rel > .3) mixK(pk, K(-.1, -.12, .32, .1, -.8, .5, -.1, .35), .85); }
     const cur = s.cur || (s.cur = Float64Array.from([...pk, 0, 0, 0, 0, 0, 0])), q = 1 - Math.exp(-rate * dt), q2 = 1 - Math.exp(-12 * dt); for (let i = 0; i < 8; i++) cur[i] += (pk[i] - cur[i]) * q;
     const blT = u.block && !u.dead ? 1 : 0; cur[8] += (blT - cur[8]) * (1 - Math.exp(-18 * dt)); cur[9] += (crouch - cur[9]) * q2; cur[10] += (pitch - cur[10]) * q2; cur[11] += (headP - cur[11]) * q2; cur[12] += (legKick - cur[12]) * (1 - Math.exp(-30 * dt));
-    const hurt = Math.max(0, u.hurtT) / .3, tw = cur[6], lean = cur[7];
+    if (s.hitN !== (u.hitN || 0)) { s.hitN = u.hitN || 0; const h = u.hit; if (h) { const lx = h.dx * c - h.dz * sn, lz = h.dx * sn + h.dz * c, up = clamp((h.y - u.y - .7) / .8, 0, 1.2), m = h.m, ox = (h.x - u.x) * c - (h.z - u.z) * sn, oz = (h.x - u.x) * sn + (h.z - u.z) * c; s.bpv += lz * m * 6.2 * up; s.brv -= lx * m * 6.6 * up; s.btv += (oz * lx - ox * lz) * m * 15; if (up > .95) { s.hpv += lz * m * 9; s.hrv -= lx * m * 9; } if (u.block) s.gbv += m * 4.5; } }
+    if (dt > 0) { const e = 1 - Math.exp(-9 * dt); s.ax += (clamp((u.vx - s.pvx) / dt, -25, 25) - s.ax) * e; s.az += (clamp((u.vz - s.pvz) / dt, -25, 25) - s.az) * e; s.pvx = u.vx; s.pvz = u.vz; }
+    const al = (s.ax * sn + s.az * c) * .011, as = (s.ax * c - s.az * sn) * .011; spring(s, 'bp', 'bpv', al, 95, 11, dt); spring(s, 'br', 'brv', -as, 95, 11, dt); spring(s, 'bt', 'btv', 0, 110, 12, dt); spring(s, 'hp', 'hpv', -s.bpv * .02, 170, 15, dt); spring(s, 'hr', 'hrv', -s.brv * .02, 170, 15, dt); spring(s, 'gb', 'gbv', 0, 160, 16, dt);
+    s.lu += ((k === 'atk' && act.rel && act.t < act.wu + act.cut + .08 ? 1 : 0) - s.lu) * (1 - Math.exp(-(act?.rel ? 20 : 8) * dt)); const lu = s.lu, tw = cur[6], lean = cur[7], bp = clamp(s.bp, -.7, .7), bR = clamp(s.br, -.6, .6), bT = clamp(s.bt, -.7, .7);
     /* root and pelvis */
     root.euler(0, u.yaw, 0); root.p.set(u.x, u.y, u.z);
-    const P = F[B.pelvis], br = Math.sin(time * 1.9 + row) * .006, bob = amp * (run * .5 + .5) * .035 * Math.cos(ph * 2 + .6), lunge = k === 'atk' && act.rel ? .06 : 0, back = u.deathA != null && Math.abs(u.deathA) > 1.6 ? -1 : u.dead ? 1 : 1; const roll = u.dead ? ((row * 7) % 5 - 2) * .22 : 0;
-    const stance = (1 - amp), py = lerp(J.pelvis[1] - .035 * stance - .02 - run * .035 - cur[9] - lunge + bob, .14, fall);
-    _q.setFromEuler(_e.set((lean * .35 + run * .1) * (1 - fall) + fall * back * 1.5, tw * .3 + Math.sin(ph) * .09 * amp, Math.cos(ph) * .03 * amp + roll * fall, 'YXZ')); P.quat(_q); root.at(P.p, [Math.cos(ph) * .018 * amp, py, (lunge * 1.4 - cur[12] * .08) * (1 - fall) + fall * back * .55]); this.toWorld(P);
-    const C = F[B.chest]; _q2.setFromEuler(_e.set(lean * .75 + run * .14 + br - cur[10] * .75 - hurt * .18, tw * .75 - Math.sin(ph) * .16 * amp, 0, 'YXZ')); if (fall) _q2.slerp(_q.identity(), fall * .9); this.child(C, P, J.pelvis, J.chest, _q2);
-    const H = F[B.head]; _q2.setFromEuler(_e.set(-(lean * .9 + run * .2) + cur[11] - cur[10] * .2 + fall * .2, -tw * .95 + Math.sin(ph) * .06 * amp, roll * fall, 'YXZ')); this.child(H, C, J.chest, J.head, _q2);
+    const P = F[B.pelvis], br = Math.sin(time * 1.9 + row) * .006, bob = amp * (run * .5 + .5) * .035 * Math.cos(ph * 2 + .6), lunge = lu * .07;
+    const stance = (1 - amp), py = J.pelvis[1] - .035 * stance - .02 - run * .035 - cur[9] - lunge + bob - Math.min(.1, (Math.abs(bp) + Math.abs(bR)) * .12);
+    _q.setFromEuler(_e.set(lean * .35 + run * .1 + bp * .3, tw * .42 + Math.sin(ph) * .09 * amp + bT * .3, Math.cos(ph) * .03 * amp + bR * .3, 'YXZ')); P.quat(_q); root.at(P.p, [Math.cos(ph) * .018 * amp - bR * .12, py, lunge * 1.4 - cur[12] * .08 + bp * .1]); this.toWorld(P);
+    const C = F[B.chest]; _q2.setFromEuler(_e.set(lean * .75 + run * .14 + br - cur[10] * .75 + bp, tw * .63 - Math.sin(ph) * .16 * amp + bT * .8, bR, 'YXZ')); this.child(C, P, J.pelvis, J.chest, _q2);
+    const H = F[B.head]; _q2.setFromEuler(_e.set(-(lean * .9 + run * .2) + cur[11] - cur[10] * .2 - bp * .5 + clamp(s.hp, -.6, .6), -tw * .95 + Math.sin(ph) * .06 * amp - bT * .5, -bR * .6 + clamp(s.hr, -.5, .5), 'YXZ')); this.child(H, C, J.chest, J.head, _q2);
     /* legs */
     for (let i = 0; i < 2; i++) {
       const sd = i ? -1 : 1, a = ph + (i ? Math.PI : 0), cyc = ((a / (Math.PI * 2)) % 1 + 1) % 1, st = lerp(.58, .38, run); let along, lift = 0, tip = 0;
       if (cyc < st) { along = .5 - cyc / st; tip = along < -.28 ? (-.28 - along) * 2.4 : along > .38 ? -(along - .38) * 2 : 0; } else { const t = (cyc - st) / (1 - st); along = -.5 + ease(t); lift = Math.sin(t * Math.PI) * lerp(.11, .26, run); tip = lerp(.7, -.25, t) * (.6 + run * .8); }
-      const reach = stride * st * amp; let fx = sd * (.115 + .035 * stance), fz = sd * .1 * stance * (rg || wn !== 'fists' ? 1 : .8) - .015, fy = J.an[1] + lift * amp; fx += s.dirX * along * reach; fz += s.dirZ * along * reach; if (k === 'atk' && act.rel) fz += sd * (.12) * (act.n % 2 ? -1 : 1);
+      const reach = stride * st * amp; let fx = sd * (.115 + .035 * stance), fz = sd * .1 * stance * (rg || wn !== 'fists' ? 1 : .8) - .015, fy = J.an[1] + lift * amp; fx += s.dirX * along * reach; fz += s.dirZ * along * reach; fz += lu * (i ? -.12 : .24); fy += i ? 0 : Math.sin(Math.min(1, lu) * Math.PI) * .07; if (Math.abs(bp) > .12) fz += bp * (sd * bp > 0 ? .55 : .1); if (Math.abs(bR) > .1) fx -= bR * .4;
       if (i && cur[12] > .01) { fz = lerp(fz, .82, cur[12]); fy = lerp(fy, .85, cur[12]); fx = lerp(fx, -.03, cur[12]); tip = -.9 * cur[12]; }
       const T0 = F[B.thL + i * 3], S0 = F[B.shL + i * 3], Ft = F[B.ftL + i * 3], hip = P.at(t1, [sd * J.hip[0], J.hip[1] - J.pelvis[1], 0]); // P.p is world by now
       const foot = t2; root.at(foot, [fx, fy, fz]);
-      if (fall < 1) { if (fall === 0) { const g = S.nav.h(foot.x, foot.z) - u.y; foot.y += clamp(g, -.3, .3); } } if (fall > 0) { t3.copy(hip).addScaledVector(P.y, -.78 + sd * .06).addScaledVector(P.x, sd * .1).addScaledVector(P.z, .05); t3.y = Math.max(t3.y, S.nav.h(t3.x, t3.z) + .09); foot.lerp(t3, fall); }
-      pole.copy(root.z).multiplyScalar(1 - fall).addScaledVector(P.z, fall).addScaledVector(root.x, sd * .22); if (cur[9] > .1) pole.addScaledVector(root.x, sd * .2);
-      this.ik(T0, S0, hip, foot, LTH, LSH, pole, 1); Ft.p.copy(foot); _q.setFromEuler(_e.set(tip * amp + (i ? -.9 * cur[12] : 0) * .5, u.yaw + sd * .22 * stance, 0, 'YXZ')); Ft.quat(_q); if (fall > .3) { Ft.yz(S0.y, S0.z); }
+      { const g = S.nav.h(foot.x, foot.z) - u.y; foot.y += clamp(g, -.3, .3); }
+      pole.copy(root.z).addScaledVector(root.x, sd * .22); if (cur[9] > .1) pole.addScaledVector(root.x, sd * .2);
+      this.ik(T0, S0, hip, foot, LTH, LSH, pole, 1); Ft.p.copy(foot); _q.setFromEuler(_e.set(tip * amp + (i ? -.9 * cur[12] : 0) * .5, u.yaw + sd * .22 * stance, 0, 'YXZ')); Ft.quat(_q);
     }
     /* right arm and weapon */
     const shR = C.at(t1, [-J.sh[0], J.sh[1] - J.chest[1], J.sh[2]]).clone(), shL = C.at(t1, [J.sh[0], J.sh[1] - J.chest[1], J.sh[2]]).clone();
     const aim = root; _q.setFromEuler(_e.set(-cur[10], u.yaw, 0, 'YXZ')); aimF.quat(_q); aimF.p.copy(C.p); // weapon targets follow the aim, not the twist
     const hR = aimF.at(v(), [cur[0], cur[1], cur[2] + lean * .1]), dir = v().addScaledVector(aimF.x, cur[3]).addScaledVector(aimF.y, cur[4]).addScaledVector(aimF.z, cur[5]).normalize();
-    hR.y += bob * .6; if (fall > 0) { t3.copy(shR).addScaledVector(P.x, -.42).addScaledVector(P.y, .12); t3.y = Math.max(S.nav.h(t3.x, t3.z) + .07, lerp(t3.y, S.nav.h(t3.x, t3.z) + .07, fall)); hR.lerp(t3, fall); dir.lerp(t4.copy(P.x).multiplyScalar(-1).setY(0), fall).normalize(); }
+    hR.y += bob * .6; if (s.gb) hR.addScaledVector(aimF.z, -clamp(s.gb, -.05, .2));
     const I = F[B.itR]; pole.copy(root.x).multiplyScalar(-.75).addScaledVector(root.y, -1).addScaledVector(root.z, -.35); this.arm(6, shR, hR, pole);
-    const eh = t3.copy(F[B.faR].y).multiplyScalar(-1); I.yz(dir, k === 'atk' ? t4.copy(root.x).multiplyScalar(act.n === 1 ? -1 : 1).addScaledVector(root.y, -.4) : eh); I.p.copy(hR); this.grip(F[B.haR], F[B.faR], dir, hR);
+    const eh = t3.copy(F[B.faR].y).multiplyScalar(-1); if (k === 'atk' && !isStab(wn, act.n) && wn !== 'fists') { const n = act.n % 3; t4.copy(aimF.x).multiplyScalar(n === 2 ? 0 : n ? -1 : 1).addScaledVector(aimF.y, n === 2 ? -1 : -.3).addScaledVector(aimF.z, n === 2 ? .35 : 0); } else t4.copy(eh); // the edge leads the cut
+    s.edge = s.edge || t4.clone(); s.edge.lerp(t4, 1 - Math.exp(-22 * dt)); I.yz(dir, s.edge.lengthSq() > .01 ? s.edge : t4); I.p.copy(hR); this.grip(F[B.haR], F[B.faR], dir, hR);
     /* left arm: second hand on the weapon, shield, bow or balance */
     const Sh = F[B.itL], two = !rg && w.two && !['throw', 'cry', 'use'].includes(k), hL = v(); pole.copy(root.x).multiplyScalar(.75).addScaledVector(root.y, -1).addScaledVector(root.z, -.3); let gripDir = dir;
     if (rg && u.sec === 'bow') { aimF.at(hL, [lerp(.12, .06, k === 'draw' ? 1 : 0), k === 'draw' ? .3 : .1, k === 'draw' ? .56 : .4]); const up = v().copy(aimF.y).addScaledVector(aimF.x, -.18).normalize(); gripDir = up; Sh.yz(up, aimF.z); Sh.p.copy(hL); pole.copy(root.x).addScaledVector(root.y, -.5); }
     else if (rg) { hL.copy(hR).addScaledVector(dir, .3).addScaledVector(aimF.y, -.02); if (u.rel > .3) hL.addScaledVector(dir, .16 * Math.sin(u.rel * 6)); I.yz(dir, aimF.y); }
     else if (two) hL.copy(hR).addScaledVector(dir, wn === 'spear' ? .62 : -.16);
     else if (S.usesShield(u)) { const bl = cur[8]; aimF.at(hL, [lerp(.24, .08, bl), lerp(-.04, .17, bl), lerp(.26, .4, bl)]); if (run && !u.block) hL.y -= .05 * run; const nr = v().copy(aimF.z).addScaledVector(aimF.x, lerp(.75, .05, bl)).normalize(), up = v().copy(root.y).addScaledVector(root.x, lerp(.12, -.02, bl)); Sh.yz(up, nr); Sh.p.copy(hL).addScaledVector(Sh.z, .055).addScaledVector(Sh.y, -.03).addScaledVector(Sh.x, .06); gripDir = v().copy(Sh.x).multiplyScalar(-1).addScaledVector(Sh.y, .4).normalize(); pole.copy(root.x).multiplyScalar(1).addScaledVector(root.y, -.8); }
-    else if (wn === 'fists') { const o = k === 'atk' ? act.n === 1 : 0, e = o ? Math.sin(clamp(act.t / (act.wind + .2), 0, 1) * Math.PI) : 0; aimF.at(hL, [lerp(.14, .04, e), lerp(.18, .25, e), lerp(run && !act ? .12 - Math.sin(ph) * .18 : .34, .58, e)]); if (run && !act) hL.y -= .24 * run; gripDir = v().copy(aimF.y).addScaledVector(aimF.x, -.3); }
+    else if (wn === 'fists') { const o = k === 'atk' ? act.n === 1 : 0, e = o ? jab(act) : 0, h = jabHand(e); if (run && !act) h[2] = .12 - Math.sin(ph) * .18; aimF.at(hL, h); if (run && !act) hL.y -= .24 * run; gripDir = v().copy(aimF.y).addScaledVector(aimF.x, -.3); }
     else { aimF.at(hL, [.27, -.18 + (k === 'cry' ? .1 : 0), .16 - Math.sin(ph) * .2 * amp * run]); gripDir = v().copy(aimF.z).addScaledVector(aimF.y, .5); }
-    if (fall > 0) { t3.copy(shL).addScaledVector(P.x, .4).addScaledVector(P.y, -.05); t3.y = lerp(t3.y, S.nav.h(t3.x, t3.z) + .07, fall); hL.lerp(t3, fall); if (S.usesShield(u)) { Sh.yz(t4.copy(P.y), v(P.x.x * .5, 1, P.x.z * .5)); Sh.p.copy(hL).setY(hL.y + .04); } else if (u.sec === 'bow' && rg) Sh.p.copy(hL); }
+    if (s.gb && !rg) { const b = clamp(s.gb, -.05, .2); hL.addScaledVector(aimF.z, -b); if (S.usesShield(u)) { Sh.p.addScaledVector(aimF.z, -b); t3.copy(Sh.y).addScaledVector(Sh.z, b * 1.6); t4.copy(Sh.z).addScaledVector(Sh.y, -b * 1.6); Sh.yz(t3, t4); } }
     this.arm(3, shL, hL, pole); this.grip(F[B.haL], F[B.faL], gripDir, hL);
     /* bowstring and nocked arrow */
     const Nk = F[B.nock]; if (rg && u.sec === 'bow') { const d = k === 'draw' ? 1 : 0; if (d) { Nk.p.copy(hR).addScaledVector(aimF.z, .03); t3.copy(hL).sub(hR); Nk.yz(t3, Sh.y); } else { Nk.p.copy(Sh.p).addScaledVector(Sh.z, -.3); t3.copy(Sh.z); Nk.yz(t3, Sh.y); } } else { Nk.p.copy(I.p); Nk.yz(I.y, I.z); }
     /* cloth panels swing with the thighs, the wind and momentum */
-    const fL = F[B.thL].y, fR = F[B.thR].y, swF = Math.max(0, -Math.min(fL.dot(P.z), fR.dot(P.z))), swB = Math.max(0, Math.max(fL.dot(P.z), fR.dot(P.z))); const wind = Math.sin(time * 2.3 + row * 1.7) * .03 + .03, fwdV = spd * s.dirZ; const tF = swF * .85 + clamp(-fwdV * .05, 0, .3) + wind * .5, tB = swB * .8 + clamp(fwdV * .09, 0, .55) + wind; const spring = (key, vel, tg) => { s[vel] += ((tg - s[key]) * 130 - s[vel] * 15) * Math.min(dt, .03); s[key] += s[vel] * Math.min(dt, .03); }; spring('skF', 'skFv', tF); spring('skB', 'skBv', tB);
-    _q2.setFromEuler(_e.set(-clamp(s.skF, -.1, 1.5) * (1 - fall), 0, 0)); this.child(F[B.skF], P, J.pelvis, J.skF, _q2); _q2.setFromEuler(_e.set(clamp(s.skB, -.1, 1.4) * (1 - fall), 0, 0)); this.child(F[B.skB], P, J.pelvis, J.skB, _q2);
+    this.skirt(s, spd * s.dirZ, time, row, dt); if (limp) { this.fall(row, u, s, dt, S, rise); return; }
     this.write(row); s.tip = (s.tip || v()).copy(I.p).addScaledVector(I.y, wn === 'spear' ? 1.95 : wn === 'longsword' ? 1.02 : wn === 'mace' ? .55 : .8); s.mid = (s.mid || v()).copy(I.p).addScaledVector(I.y, wn === 'spear' ? 1.3 : .3);
+  }
+  skirt(s, fwd, time, row, dt) { const P = F[B.pelvis], fL = F[B.thL].y.dot(P.z), fR = F[B.thR].y.dot(P.z), wind = Math.sin(time * 2.3 + row * 1.7) * .03 + .03; spring(s, 'skF', 'skFv', Math.max(0, -Math.min(fL, fR)) * .85 + clamp(-fwd * .05, 0, .3) + wind * .5, 130, 15, dt); spring(s, 'skB', 'skBv', Math.max(0, fL, fR) * .8 + clamp(fwd * .09, 0, .55) + wind, 130, 15, dt);
+    _q2.setFromEuler(_e.set(-clamp(s.skF, -.1, 1.5), 0, 0)); this.child(F[B.skF], P, J.pelvis, J.skF, _q2); _q2.setFromEuler(_e.set(clamp(s.skB, -.1, 1.4), 0, 0)); this.child(F[B.skB], P, J.pelvis, J.skB, _q2); }
+  /* The pose just worked out, as joints */
+  joints(o) { const put = (i, f, k = 0) => { o[i * 3] = f.p.x + f.y.x * k; o[i * 3 + 1] = f.p.y + f.y.y * k; o[i * 3 + 2] = f.p.z + f.y.z * k; }; put(0, F[B.thL]); put(1, F[B.shL]); put(2, F[B.ftL]); put(3, F[B.thR]); put(4, F[B.shR]); put(5, F[B.ftR]); put(6, F[B.uaL]); put(7, F[B.faL]); put(8, F[B.faL], -LFA - .055); put(9, F[B.uaR]); put(10, F[B.faR]); put(11, F[B.faR], -LFA - .055); put(12, F[B.head], .13); put(13, F[B.itR]); put(14, F[B.itR], .75); return o; }
+  /* From standing to falling: the joints keep the speed they had, and the blow adds its own */
+  fall(row, u, s, dt, S, rise) {
+    this.joints(LP);
+    if (!s.rag) { const h = u.hit, side = u.id % 2 ? 1 : -1, sx = Math.cos(u.yaw), sz = -Math.sin(u.yaw), A = F[B.faL], I = F[B.itL]; s.rag = new Ragdoll(LP, (i, k) => { const j = i * 3, up = clamp((LP[j + 1] - u.y) / 1.5, 0, 1); let v = k === 0 ? u.vx + u.kx * (.3 + .5 * up) + sx * side * .35 * up : k === 2 ? u.vz + u.kz * (.3 + .5 * up) + sz * side * .35 * up : 0; if (h) { const d = (LP[j] - h.x) ** 2 + (LP[j + 1] - h.y) ** 2 + (LP[j + 2] - h.z) ** 2; v += (k === 0 ? h.dx : k === 1 ? h.dy : h.dz) * h.m * 2.6 * Math.exp(-d / .16); } return v; }); s.hitN = u.hitN || 0;
+      const wo = o => [o.dot(A.x), o.dot(A.y), o.dot(A.z)]; s.off = [wo(t1.copy(I.p).sub(A.p)), wo(I.y), wo(I.z)]; const late = u.dead ? Math.min(3, u.deadT) : 0; if (late > .25) for (let t = 0; t < late; t += .033) s.rag.step(.033, S.nav); }
+    this.limp(row, u, s, dt, S, rise, LP);
+  }
+  limp(row, u, s, dt, S, rise = 0, to) {
+    if (s.hitN !== (u.hitN || 0)) { s.hitN = u.hitN || 0; const h = u.hit; if (h) s.rag.hit(h.x, h.y, h.z, h.dx, h.dy, h.dz, h.m * 3); }
+    s.rag.step(dt, S.nav); let x = s.rag.x; if (rise) { for (let i = 0; i < RP.length; i++) RP[i] = lerp(x[i], to[i], rise); x = RP; }
+    const g = (i, o) => o.set(x[i * 3], x[i * 3 + 1], x[i * 3 + 2]), hm = g(0, v()).add(g(3, t1)).multiplyScalar(.5), sm = g(6, v()).add(g(9, t1)).multiplyScalar(.5), up = v().copy(sm).sub(hm).normalize(), P = F[B.pelvis], C = F[B.chest], H = F[B.head], zp = v().crossVectors(g(0, t1).sub(g(3, t2)), up), zc = v().crossVectors(g(6, t1).sub(g(9, t2)), up);
+    P.yz(up, zp); P.p.copy(hm).addScaledVector(up, .04); C.yz(up, zc); C.p.copy(sm).addScaledVector(up, -.305).addScaledVector(C.z, .01); H.p.copy(sm).addScaledVector(up, .105).addScaledVector(C.z, .015); H.yz(g(12, t1).sub(H.p), C.z);
+    const limb = (A, D, a, m, b, fw, sg) => { g(a, A.p); g(m, D.p); g(b, t1); t2.copy(D.p).sub(t3.copy(A.p).add(t1).multiplyScalar(.5)).multiplyScalar(sg).addScaledVector(fw, .1); A.yz(t3.copy(A.p).sub(D.p), t2); D.yz(t3.copy(D.p).sub(t1), t2); };
+    limb(F[B.thL], F[B.shL], 0, 1, 2, P.z, 1); limb(F[B.thR], F[B.shR], 3, 4, 5, P.z, 1); limb(F[B.uaL], F[B.faL], 6, 7, 8, C.z, -1); limb(F[B.uaR], F[B.faR], 9, 10, 11, C.z, -1);
+    for (const [f, sh, i] of [[F[B.ftL], F[B.shL], 2], [F[B.ftR], F[B.shR], 5]]) { g(i, f.p); f.yz(t1.copy(sh.y).addScaledVector(sh.z, -.35 * (1 - rise)), sh.z); }
+    for (const [h, f, i] of [[F[B.haL], F[B.faL], 8], [F[B.haR], F[B.faR], 11]]) { h.y.copy(f.y); h.z.copy(f.z); h.x.copy(f.x); g(i, h.p).addScaledVector(f.y, .058); }
+    const I = F[B.itR]; g(13, I.p); I.yz(g(14, t1).sub(I.p), t2.set(0, 1, 0).addScaledVector(C.z, .1)); const A = F[B.faL], L = F[B.itL], o = s.off, un = (q, a) => q.set(0, 0, 0).addScaledVector(A.x, a[0]).addScaledVector(A.y, a[1]).addScaledVector(A.z, a[2]); un(L.p, o[0]).add(A.p); L.yz(un(t1, o[1]), un(t2, o[2])); const N = F[B.nock]; N.p.copy(I.p); N.yz(I.y, I.z);
+    this.skirt(s, 0, 0, row, dt); this.write(row);
   }
   toWorld(f) { // local to the root, into the world
     for (const a of [f.x, f.y, f.z]) { const { x, y, z } = a; a.set(0, 0, 0).addScaledVector(root.x, x).addScaledVector(root.y, y).addScaledVector(root.z, z); } }

@@ -2,7 +2,7 @@
 
 A single-player 3D medieval battle: Island against Coast, up to 200 warriors, three battlefields. Take the flags and hold them.
 
-**Play it now: https://nitesh332.github.io/stormgate-knights/**
+**Play it now: https://stormgate-knights.vercel.app**
 
 ## Run it yourself
 
@@ -12,6 +12,8 @@ Double-click `play.command`, or run `npm start`. It needs Node.js and opens the 
 
 - `js/maps.js`: battlefields, collision, pathfinding
 - `js/sim.js`: combat, weapons, flags and AI. It has no graphics, so tests run it directly
+- `js/swing.js`: how weapons move, shared by the drawing and the hit test
+- `js/ragdoll.js`: falling bodies
 - `js/knight.js`: the soldiers' bodies and animation
 - `js/world.js`: ground, castle, village, trees, grass, sea
 - `js/render.js`, `js/fx.js`, `js/audio.js`: lighting pipeline, effects, sound
