@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { createBattle, WEAPONS, SECOND, GADGETS, THROWN, TEAMS, FLAG_R, adiff } from './sim.js';
 import { MAPS, HALF, clamp, smooth } from './maps.js';
-import { loadAssets } from './assets.js'; import { buildWorld } from './world.js'; import { Army } from './knight.js'; import { Pipeline, QUALITY } from './render.js'; import { FX } from './fx.js'; import * as Snd from './audio.js';
+import { loadAssets } from './assets.js'; import { buildWorld } from './world.js'; import { Army } from './knight.js'; import { Pipeline, QUALITY } from './render.js'; import { FX } from './fx.js'; import { Adapt } from './adapt.js'; import * as Snd from './audio.js';
 
 const $ = id => document.getElementById(id), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('wk3_' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('wk3_' + k, JSON.stringify(v)); } catch {} } };
@@ -177,7 +177,8 @@ $('resume').onclick = resume; $('quit').onclick = $('home').onclick = () => fade
 function finish() { const p = P(), w = S.over.win === p.team; mode = 'end'; document.exitPointerLock?.(); $('endT').textContent = w ? 'Victory' : 'Defeat'; $('endP').textContent = `${TEAMS[S.over.win].n} wins ${S.map.name}. You now have ${points.toLocaleString()} war points.`; const t = $('endS'); t.textContent = ''; const row = (c, cl) => { const r = el('tr', cl); for (const x of c) r.append(el('td', '', x)); t.append(r); }; row(['Best warriors', 'Points', 'Felled', 'Deaths']); const L = S.units.slice().sort((a, b) => b.score - a.score), top = L.slice(0, 5); if (!top.includes(p)) top.push(p); for (const u of top) row([u === p ? `You (number ${L.indexOf(u) + 1} of ${L.length})` : `${TEAMS[u.team].n} ${u.id % S.per + 1}`, u.score, u.kills, u.deaths], u === p ? 'me' : ''); show('end'); }
 
 /* ---- loop ---- */
-function resize() { const w = innerWidth, h = innerHeight; pipe.setup(QUALITY[cfg.q], w, h); Q = QUALITY[cfg.q]; cam.aspect = w / h; cam.updateProjectionMatrix(); } addEventListener('resize', () => { if (A) resize(); });
+let adapt = new Adapt(), adaptQ = null;
+function resize() { if (adaptQ !== cfg.q) { adaptQ = cfg.q; adapt = new Adapt(); } const w = innerWidth, h = innerHeight; pipe.setup(QUALITY[cfg.q], w, h, adapt.scale); Q = QUALITY[cfg.q]; cam.aspect = w / h; cam.updateProjectionMatrix(); } addEventListener('resize', () => { if (A) resize(); });
 let lt = 0, frameN = 0; const perf = { n: 0, t: 0, fps: 0, cpu: 0 };
 function tick(dt) {
   frameN++; const live = mode !== 'pause' && !(mode === 'pause'); let sdt = live ? dt : 0; if (stop > 0) { stop -= dt; sdt *= .08; }
@@ -187,6 +188,6 @@ function tick(dt) {
   camera(dt); drawArmy(sdt); syncItems(); fx.step(sdt, S, cam.position, tips, army); W.up.t.value += sdt; hurtFx *= Math.exp(-2.2 * dt); const o = pipe.outM.uniforms, low = p && !p.dead && mode === 'play' ? smooth(35, 5, p.hp) : 0; o.hurt.value = clamp(hurtFx + low * (.35 + .12 * Math.sin(S.time * 5)), 0, 1); o.time.value = frameN % 61; const gy = p?.dead && mode !== 'title' ? .75 : 0; o.grey.value += (gy - o.grey.value) * (1 - Math.exp(-3 * dt)); o.ex.value = 1.08;
   Snd.listen(cam.position.x, cam.position.z, Math.atan2(-cam.matrixWorld.elements[8], -cam.matrixWorld.elements[10])); if (mode === 'play') Snd.drums(sdt, clamp(seen.length / 8, .25, 1)); renderer.info.reset(); pipe.render(scene, cam); hud();
 }
-function frame(t) { requestAnimationFrame(frame); const dt = Math.min(.1, (t - lt) / 1000 || 0); lt = t; if (!S || window.__hold) return; const a = performance.now(); tick(dt); perf.cpu += performance.now() - a; perf.n++; perf.t += dt; if (perf.t > 1) { perf.fps = perf.n / perf.t; perf.ms = perf.cpu / perf.n; perf.n = perf.t = perf.cpu = 0; } }
+function frame(t) { requestAnimationFrame(frame); const dt = Math.min(.1, (t - lt) / 1000 || 0); lt = t; if (!S || window.__hold) return; const a = performance.now(); tick(dt); perf.cpu += performance.now() - a; perf.n++; perf.t += dt; if (perf.t > 1) { perf.fps = perf.n / perf.t; perf.ms = perf.cpu / perf.n; if (mode === 'play' && document.hasFocus() && adapt.second(perf.fps)) resize(); perf.scale = adapt.scale; perf.n = perf.t = perf.cpu = 0; } }
 Snd.setSound(cfg.snd);
 loadAssets(renderer, k => $('ldT').previousElementSibling.firstChild.style.width = k * 100 + '%').then(a => { A = a; mats = makeMats(); resize(); title(); if (q0.has('test')) window.__g = { get S() { return S; }, get W() { return W; }, get army() { return army; }, get mode() { return mode; }, cam, look, I, keys, perf, pipe, renderer, tick, begin, cfg, arm, T, scene, sun, doA, setPoints: v => points = v }; requestAnimationFrame(frame); }).catch(e => { console.error(e); $('ldT').textContent = location.protocol === 'file:' ? 'Open this through the local server: run npm start.' : 'The battlefield could not load. Reload to try again.'; });

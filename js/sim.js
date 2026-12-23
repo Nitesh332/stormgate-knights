@@ -6,11 +6,11 @@ export const adiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TA
 const hyp = Math.hypot, G9 = 9.8;
 
 export const WEAPONS = {
-  longsword: { n: 'Two-handed longsword', d: 'Wide, versatile swings.', dmg: 44, reach: 2.05, cut: .3, wind: .43, rec: .35, two: 1, spd: 1 },
-  sword: { n: 'One-handed sword', d: 'Fast cuts. Pairs with a shield.', dmg: 31, reach: 1.8, cut: .26, wind: .31, rec: .28, spd: 1.04 },
-  mace: { n: 'Flanged mace', d: 'Hold to knock down foes struck from behind.', dmg: 38, reach: 1.6, cut: .28, wind: .39, rec: .34, spd: 1.02 },
-  fists: { n: 'Fists', d: 'You move much faster.', dmg: 15, reach: 1.08, cut: .17, wind: .15, rec: .17, spd: 1.2 },
-  spear: { n: 'Long spear', d: 'Keeps enemies at a distance.', dmg: 37, reach: 2.75, cut: .24, wind: .36, rec: .32, two: 1, spd: .98, cost: 3000 }
+  longsword: { n: 'Two-handed longsword', d: 'Wide, versatile swings.', dmg: 44, reach: 2.05, cut: .23, wind: .32, rec: .25, two: 1, spd: 1 },
+  sword: { n: 'One-handed sword', d: 'Fast cuts. Pairs with a shield.', dmg: 31, reach: 1.8, cut: .19, wind: .23, rec: .2, spd: 1.04 },
+  mace: { n: 'Flanged mace', d: 'Hold to knock down foes struck from behind.', dmg: 38, reach: 1.6, cut: .21, wind: .29, rec: .24, spd: 1.02 },
+  fists: { n: 'Fists', d: 'You move much faster.', dmg: 15, reach: 1.08, cut: .14, wind: .12, rec: .13, spd: 1.2 },
+  spear: { n: 'Long spear', d: 'Keeps enemies at a distance.', dmg: 37, reach: 2.75, cut: .18, wind: .27, rec: .23, two: 1, spd: .98, cost: 3000 }
 };
 export const SECOND = {
   bow: { n: 'Longbow', d: 'Quick to draw, best up close.', dmg: 46, v: 46, draw: .7, rel: .45, ammo: 20 },
@@ -181,7 +181,7 @@ export function createBattle(opt = {}) {
     if (a.k === 'atk') {
       if (a.bn != null) { a.bn += dt; if (a.bn > .46) { u.act = null; u.comboT = .2; } return; }
       if (a.drag > 0) { const d = Math.min(dt, a.drag); a.drag -= d; a.t -= d * .86; } // the blade bites and slows
-      if (a.t >= a.wu && u.hold && a.charge < .75 && !a.rel) { a.t = a.wu; a.charge += dt; if (a.charge > .3) a.heavy = true; return; }
+      if (a.t >= a.wu && u.hold && a.charge < .6 && !a.rel) { a.t = a.wu; a.charge += dt; if (a.charge > .22) a.heavy = true; return; }
       if (a.t < a.wu) return;
       if (!a.rel) { a.rel = true; S.emit('swing', { u, heavy: a.heavy }); stepIn(u, a); }
       if (a.p !== 1 && a.endP == null) sweep(u, a, dt); if (u.act !== a || a.bn != null) return;
