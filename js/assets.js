@@ -6,7 +6,7 @@ import { mergeGeometries } from '../vendor/addons/utils/BufferGeometryUtils.js';
 import { rng } from './maps.js';
 
 export const TEX = ['leafy_grass', 'brown_mud_leaves_01', 'castle_brick_07', 'medieval_blocks_02', 'cobblestone_floor_08', 'thatch_roof_angled', 'weathered_planks', 'medieval_wood', 'bark_brown_02', 'metal_plate_02', 'brown_leather', 'rough_linen', 'rock_face_03', 'grass_path_2'];
-const MODELS = ['boulder_01', 'rock_moss_set_01', 'fern_02', 'wine_barrel_01', 'wooden_crate_01', 'large_castle_door'];
+const MODELS = ['rock_moss_set_01', 'fern_02', 'wine_barrel_01', 'wooden_crate_01', 'large_castle_door'];
 
 export async function loadAssets(renderer, onProgress) {
   const base = new URL('../assets/', import.meta.url).href, tl = new T.TextureLoader(), A = { t: {}, m: {} }, aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy()); let n = 0; const total = TEX.length * 3 + MODELS.length + 1, tick = x => (onProgress(++n / total), x);
