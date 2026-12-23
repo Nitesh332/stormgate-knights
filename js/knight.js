@@ -210,7 +210,7 @@ export class Army {
     let tris = 0; for (const k in geos) { const g = new T.InstancedBufferGeometry(); g.index = geos[k].index; for (const a in geos[k].attributes) g.setAttribute(a, geos[k].attributes[a]); g.setAttribute('iA', A); g.setAttribute('iC', C); g.instanceCount = 0; const m = new T.Mesh(g, mats[k]); m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; meshes.push(m); this.group.add(m); tris += g.index.count / 3; }
     return { A, C, meshes, n: 0, tris };
   }
-  st(row) { return this.state[row] || (this.state[row] = { cur: null, ph: Math.random() * 6, y: 0, amp: 0, dirX: 0, dirZ: 1, skF: 0, skB: 0, skFv: 0, skBv: 0, lt: 0, bl: 0, bp: 0, bpv: 0, br: 0, brv: 0, bt: 0, btv: 0, hp: 0, hpv: 0, hr: 0, hrv: 0, gb: 0, gbv: 0, lu: 0, hitN: 0, pvx: 0, pvz: 0, ax: 0, az: 0, rag: null }); }
+  st(row) { return this.state[row] || (this.state[row] = { cur: null, ph: Math.random() * 6, y: 0, amp: 0, dirX: 0, dirZ: 1, skF: 0, skB: 0, skFv: 0, skBv: 0, lt: 0, bl: 0, bp: 0, bpv: 0, br: 0, brv: 0, bt: 0, btv: 0, hp: 0, hpv: 0, hr: 0, hrv: 0, gb: 0, gbv: 0, lu: 0, wb: 0, hitN: 0, pvx: 0, pvz: 0, ax: 0, az: 0, rag: null }); }
 
   /* Pose one soldier into its row */
   pose(row, u, dt, time, S) {
@@ -238,19 +238,19 @@ export class Army {
     if (s.hitN !== (u.hitN || 0)) { s.hitN = u.hitN || 0; const h = u.hit; if (h) { const lx = h.dx * c - h.dz * sn, lz = h.dx * sn + h.dz * c, up = clamp((h.y - u.y - .7) / .8, 0, 1.2), m = h.m, ox = (h.x - u.x) * c - (h.z - u.z) * sn, oz = (h.x - u.x) * sn + (h.z - u.z) * c; s.bpv += lz * m * 6.2 * up; s.brv -= lx * m * 6.6 * up; s.btv += (oz * lx - ox * lz) * m * 15; if (up > .95) { s.hpv += lz * m * 9; s.hrv -= lx * m * 9; } if (u.block) s.gbv += m * 4.5; } }
     if (dt > 0) { const e = 1 - Math.exp(-9 * dt); s.ax += (clamp((u.vx - s.pvx) / dt, -25, 25) - s.ax) * e; s.az += (clamp((u.vz - s.pvz) / dt, -25, 25) - s.az) * e; s.pvx = u.vx; s.pvz = u.vz; }
     const al = (s.ax * sn + s.az * c) * .011, as = (s.ax * c - s.az * sn) * .011; spring(s, 'bp', 'bpv', al, 95, 11, dt); spring(s, 'br', 'brv', -as, 95, 11, dt); spring(s, 'bt', 'btv', 0, 110, 12, dt); spring(s, 'hp', 'hpv', -s.bpv * .02, 170, 15, dt); spring(s, 'hr', 'hrv', -s.brv * .02, 170, 15, dt); spring(s, 'gb', 'gbv', 0, 160, 16, dt);
-    s.lu += ((k === 'atk' && act.rel && act.t < act.wu + act.cut + .08 ? 1 : 0) - s.lu) * (1 - Math.exp(-(act?.rel ? 20 : 8) * dt)); const lu = s.lu, tw = cur[6], lean = cur[7], bp = clamp(s.bp, -.7, .7), bR = clamp(s.br, -.6, .6), bT = clamp(s.bt, -.7, .7);
+    s.lu += ((k === 'atk' && act.rel && act.t < act.wu + act.cut + .08 ? 1 : 0) - s.lu) * (1 - Math.exp(-(act?.rel ? 20 : 8) * dt)); s.wb += ((k === 'atk' && !act.rel ? 1 : 0) - s.wb) * (1 - Math.exp(-12 * dt)); const wb = s.wb, lu = s.lu, tw = cur[6], lean = cur[7], bp = clamp(s.bp, -.7, .7), bR = clamp(s.br, -.6, .6), bT = clamp(s.bt, -.7, .7);
     /* root and pelvis */
     root.euler(0, u.yaw, 0); root.p.set(u.x, u.y, u.z);
     const P = F[B.pelvis], br = Math.sin(time * 1.9 + row) * .006, bob = amp * (run * .5 + .5) * .035 * Math.cos(ph * 2 + .6), lunge = lu * .07;
-    const stance = (1 - amp), py = J.pelvis[1] - .035 * stance - .02 - run * .035 - cur[9] - lunge + bob - Math.min(.1, (Math.abs(bp) + Math.abs(bR)) * .12);
-    _q.setFromEuler(_e.set(lean * .35 + run * .1 + bp * .3, tw * .42 + Math.sin(ph) * .09 * amp + bT * .3, Math.cos(ph) * .03 * amp + bR * .3, 'YXZ')); P.quat(_q); root.at(P.p, [Math.cos(ph) * .018 * amp - bR * .12, py, lunge * 1.4 - cur[12] * .08 + bp * .1]); this.toWorld(P);
+    const stance = (1 - amp), py = J.pelvis[1] - .035 * stance - .02 - run * .035 - cur[9] - lunge - wb * .03 + bob - Math.min(.1, (Math.abs(bp) + Math.abs(bR)) * .12);
+    _q.setFromEuler(_e.set(lean * .35 + run * .1 + bp * .3, tw * .42 + Math.sin(ph) * .09 * amp + bT * .3, Math.cos(ph) * .03 * amp + bR * .3, 'YXZ')); P.quat(_q); root.at(P.p, [Math.cos(ph) * .018 * amp - bR * .12, py, lunge * 2 - wb * .1 - cur[12] * .08 + bp * .1]); this.toWorld(P);
     const C = F[B.chest]; _q2.setFromEuler(_e.set(lean * .75 + run * .14 + br - cur[10] * .75 + bp, tw * .63 - Math.sin(ph) * .16 * amp + bT * .8, bR, 'YXZ')); this.child(C, P, J.pelvis, J.chest, _q2);
     const H = F[B.head]; _q2.setFromEuler(_e.set(-(lean * .9 + run * .2) + cur[11] - cur[10] * .2 - bp * .5 + clamp(s.hp, -.6, .6), -tw * .95 + Math.sin(ph) * .06 * amp - bT * .5, -bR * .6 + clamp(s.hr, -.5, .5), 'YXZ')); this.child(H, C, J.chest, J.head, _q2);
     /* legs */
     for (let i = 0; i < 2; i++) {
       const sd = i ? -1 : 1, a = ph + (i ? Math.PI : 0), cyc = ((a / (Math.PI * 2)) % 1 + 1) % 1, st = lerp(.58, .38, run); let along, lift = 0, tip = 0;
       if (cyc < st) { along = .5 - cyc / st; tip = along < -.28 ? (-.28 - along) * 2.4 : along > .38 ? -(along - .38) * 2 : 0; } else { const t = (cyc - st) / (1 - st); along = -.5 + ease(t); lift = Math.sin(t * Math.PI) * lerp(.11, .26, run); tip = lerp(.7, -.25, t) * (.6 + run * .8); }
-      const reach = stride * st * amp; let fx = sd * (.115 + .035 * stance), fz = sd * .1 * stance * (rg || wn !== 'fists' ? 1 : .8) - .015, fy = J.an[1] + lift * amp; fx += s.dirX * along * reach; fz += s.dirZ * along * reach; fz += lu * (i ? -.12 : .24); fy += i ? 0 : Math.sin(Math.min(1, lu) * Math.PI) * .07; if (Math.abs(bp) > .12) fz += bp * (sd * bp > 0 ? .55 : .1); if (Math.abs(bR) > .1) fx -= bR * .4;
+      const reach = stride * st * amp; let fx = sd * (.115 + .035 * stance), fz = sd * .1 * stance * (rg || wn !== 'fists' ? 1 : .8) - .015, fy = J.an[1] + lift * amp; fx += s.dirX * along * reach; fz += s.dirZ * along * reach; fz += lu * (i ? -.16 : .3) + wb * (i ? -.1 : .02); fy += i ? 0 : Math.sin(Math.min(1, lu) * Math.PI) * .07; if (Math.abs(bp) > .12) fz += bp * (sd * bp > 0 ? .55 : .1); if (Math.abs(bR) > .1) fx -= bR * .4;
       if (i && cur[12] > .01) { fz = lerp(fz, .82, cur[12]); fy = lerp(fy, .85, cur[12]); fx = lerp(fx, -.03, cur[12]); tip = -.9 * cur[12]; }
       const T0 = F[B.thL + i * 3], S0 = F[B.shL + i * 3], Ft = F[B.ftL + i * 3], hip = P.at(t1, [sd * J.hip[0], J.hip[1] - J.pelvis[1], 0]); // P.p is world by now
       const foot = t2; root.at(foot, [fx, fy, fz]);

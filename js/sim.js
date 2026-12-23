@@ -6,11 +6,11 @@ export const adiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TA
 const hyp = Math.hypot, G9 = 9.8;
 
 export const WEAPONS = {
-  longsword: { n: 'Two-handed longsword', d: 'Wide, versatile swings.', dmg: 44, reach: 2.05, cut: .3, wind: .36, rec: .36, st: 15, two: 1, spd: 1 },
-  sword: { n: 'One-handed sword', d: 'Fast cuts. Pairs with a shield.', dmg: 31, reach: 1.8, cut: .24, wind: .25, rec: .27, st: 10, spd: 1.04 },
-  mace: { n: 'Flanged mace', d: 'Hold to knock down foes struck from behind.', dmg: 38, reach: 1.6, cut: .27, wind: .34, rec: .33, st: 13, spd: 1.02 },
+  longsword: { n: 'Two-handed longsword', d: 'Wide, versatile swings.', dmg: 44, reach: 2.05, cut: .36, wind: .5, rec: .42, st: 15, two: 1, spd: 1 },
+  sword: { n: 'One-handed sword', d: 'Fast cuts. Pairs with a shield.', dmg: 31, reach: 1.8, cut: .3, wind: .36, rec: .33, st: 10, spd: 1.04 },
+  mace: { n: 'Flanged mace', d: 'Hold to knock down foes struck from behind.', dmg: 38, reach: 1.6, cut: .33, wind: .45, rec: .4, st: 13, spd: 1.02 },
   fists: { n: 'Fists', d: 'You move much faster.', dmg: 15, reach: 1.08, cut: .17, wind: .15, rec: .17, st: 6, spd: 1.2 },
-  spear: { n: 'Long spear', d: 'Keeps enemies at a distance.', dmg: 37, reach: 2.75, cut: .23, wind: .35, rec: .36, st: 13, two: 1, spd: .98, cost: 3000 }
+  spear: { n: 'Long spear', d: 'Keeps enemies at a distance.', dmg: 37, reach: 2.75, cut: .27, wind: .42, rec: .38, st: 13, two: 1, spd: .98, cost: 3000 }
 };
 export const SECOND = {
   bow: { n: 'Longbow', d: 'Quick to draw, best up close.', dmg: 46, v: 46, draw: .7, rel: .45, ammo: 20 },
