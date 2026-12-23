@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Stormgate Knights</title><link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script></head>
+<body>
+<canvas id="cv"></canvas><div id="shade"></div>
+<div id="hud" hidden>
+  <div id="top"><div class="tk" id="tk0"><span></span><b></b><i><u></u></i></div><div id="flags"></div><div class="tk" id="tk1"><b></b><span></span><i><u></u></i></div></div>
+  <div id="marks"></div><canvas id="map" width="320" height="320"></canvas><div id="feed"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i></div><div id="hitm"></div>
+  <div id="banner"><b></b><span></span></div><div id="pts"></div><div id="cap" hidden><span></span><i><u></u></i></div><div id="hint"></div>
+  <div id="stat"><div class="bar" id="hp"><i class="lag"></i><i class="v"></i><span></span></div><div class="bar" id="st"><i class="v"></i></div></div><div id="slots"></div>
+</div>
+<div id="pads" hidden><div id="joy"><i></i></div><div class="pad big" data-a="atk">Attack</div><div class="pad" data-a="block">Block</div><div class="pad" data-a="swap">Swap</div><div class="pad" data-a="kick">Kick</div><div class="pad" data-a="run">Run</div><div class="pad" data-a="g0">1</div><div class="pad" data-a="g1">2</div><div class="pad" data-a="thr">Throw</div><div class="pad" data-a="cry">Cry</div><div class="pad" data-a="use">Use</div><div class="pad" data-a="pause">Menu</div></div>
+<div class="scr" id="load"><h1>Stormgate<small>Knights</small></h1><div class="ld"><u></u></div><p id="ldT">Loading the battlefield</p></div>
+<div class="scr side" id="title" hidden><h1>Stormgate<small>Knights</small></h1><p id="ptsT"></p><button class="btn main" id="goSetup">Go to war</button><button class="btn" id="goHelp">Controls</button><button class="btn" id="goSet">Settings</button></div>
+<div class="scr side" id="setup" hidden><h2>Choose your war</h2><div class="opt"><h3>Faction</h3><div id="oTeam" class="row"></div></div><div class="opt"><h3>Battlefield</h3><div id="oMap" class="row col"></div></div><div class="opt"><h3>Warriors</h3><div id="oPer" class="row"></div></div><div class="opt"><h3>Enemy skill</h3><div id="oSkill" class="row"></div></div><div class="acts"><button class="btn" data-back="title">Back</button><button class="btn main" id="goArm">Choose weapons</button></div></div>
+<div class="scr side wide" id="arm" hidden><h2 id="armT">Arm yourself</h2><p id="armP"></p><div class="cols"><div class="opt"><h3>Primary</h3><div id="oPrim" class="row col"></div></div><div class="opt"><h3>Secondary</h3><div id="oSec" class="row col"></div><h3>Thrown</h3><div id="oThr" class="row col"></div></div><div class="opt"><h3>Gadgets, pick two</h3><div id="oGad" class="row col"></div></div></div><div class="opt" id="spawnBox" hidden><h3>Join the fight at</h3><div id="oSpawn" class="row"></div></div><div class="acts"><button class="btn" id="armBack">Back</button><button class="btn main" id="armGo">Fight</button></div></div>
+<div class="scr" id="help" hidden><h2>Controls</h2><dl id="helpL"></dl><button class="btn main" id="helpBack">Back</button></div>
+<div class="scr" id="set" hidden><h2>Settings</h2><div class="opt"><h3>Graphics</h3><div id="oQ" class="row"></div></div><div class="opt"><h3>Look speed</h3><input type="range" id="sens" min="0.3" max="2.5" step="0.1" aria-label="Look speed"></div><div class="opt"><h3>Sound</h3><div id="oSnd" class="row"></div></div><button class="btn main" id="setBack">Back</button></div>
+<div class="scr" id="pause" hidden><h2>Paused</h2><button class="btn main" id="resume">Resume</button><button class="btn" id="pHelp">Controls</button><button class="btn" id="pSet">Settings</button><button class="btn" id="quit">Leave battle</button></div>
+<div class="scr" id="end" hidden><h2 id="endT"></h2><p id="endP"></p><table id="endS"></table><button class="btn main" id="again">Fight again</button><button class="btn" id="home">Title screen</button></div>
+<script type="module" src="js/main.js"></script></body></html>

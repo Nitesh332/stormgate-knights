@@ -1,0 +1,26 @@
+# Stormgate Knights
+
+A single-player 3D medieval battle: Island against Coast, up to 200 warriors, three battlefields. Take the flags and hold them.
+
+**Play it now: https://nitesh332.github.io/stormgate-knights/**
+
+## Run it yourself
+
+Double-click `play.command`, or run `npm start`. It needs Node.js and opens the game in your browser. No install step and no internet connection needed.
+
+## Files
+
+- `js/maps.js`: battlefields, collision, pathfinding
+- `js/sim.js`: combat, weapons, flags and AI. It has no graphics, so tests run it directly
+- `js/knight.js`: the soldiers' bodies and animation
+- `js/world.js`: ground, castle, village, trees, grass, sea
+- `js/render.js`, `js/fx.js`, `js/audio.js`: lighting pipeline, effects, sound
+- `js/main.js`: camera, controls, menus
+
+## Test
+
+`npm test` runs the combat checks and four full AI battles side by side.
+
+## Credits
+
+Textures, sky, rocks, ferns, barrel, crate and door: [Poly Haven](https://polyhaven.com), CC0. Rendering: [three.js](https://threejs.org), MIT (`vendor/LICENSE`). Knights, buildings, trees and sounds are made in code.

@@ -1,0 +1,6 @@
+// Plays a whole AI against AI battle. Usage: node tests/war.mjs map seed per
+import { createBattle } from '../js/sim.js'; import assert from 'node:assert/strict';
+const [map = 'castle', seed = '1', per = '20'] = process.argv.slice(2), S = createBattle({ map, per: +per, seed: +seed }); const ev = {}; S.emit = t => ev[t] = (ev[t] || 0) + 1; const t0 = performance.now(); let stuck = 0, worst = 0, n = 0;
+while (!S.over && S.time < 1500) { const a = performance.now(); S.step(1 / 60); worst = Math.max(worst, performance.now() - a); n++; if (n % 600 === 0) for (const u of S.units) { assert(isFinite(u.x + u.y + u.z + u.hp + u.yaw)); if (!u.dead) { if (u.px != null && u.life === u.deaths && Math.hypot(u.x - u.px, u.z - u.pz) < .4 && !u.tgt && Math.hypot(S.flags[Math.max(0, u.obj)].x - u.x, S.flags[Math.max(0, u.obj)].z - u.z) > 9.5) stuck++; u.px = u.x; u.pz = u.z; u.life = u.deaths; } } }
+assert(S.over, 'battle never ended'); assert(ev.taken > 1); assert(ev.die > 10);
+console.log(map, 'seed', seed, 'per', per, 'winner', S.over.win, S.over.all ? 'all flags' : 'tickets', 'min', (S.time / 60).toFixed(1), 'tickets', S.tickets.map(Math.round).join('-'), 'stuck', stuck, 'ms/step', ((performance.now() - t0) / n).toFixed(2), 'worst', worst.toFixed(1), JSON.stringify(ev));
