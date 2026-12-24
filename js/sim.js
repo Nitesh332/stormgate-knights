@@ -13,8 +13,8 @@ export const WEAPONS = {
   spear: { n: 'Long spear', d: 'Keeps enemies at a distance.', dmg: 37, reach: 2.75, cut: .18, wind: .27, rec: .23, two: 1, spd: .98, cost: 3000 }
 };
 export const SECOND = {
-  bow: { n: 'Longbow', d: 'Quick to draw, best up close.', dmg: 46, v: 58, draw: .7, rel: .45, mine: [.34, .2], ammo: 20 },
-  crossbow: { n: 'Crossbow', d: 'Hits hard at long range, slow to reload.', dmg: 82, v: 86, draw: .25, rel: 2.1, mine: [.14, 1.1], ammo: 12 },
+  bow: { n: 'Longbow', d: 'Quick to draw, best up close.', dmg: 46, v: 58, draw: .7, rel: .45, mine: [.18, .1], ammo: 20 },
+  crossbow: { n: 'Crossbow', d: 'Hits hard at long range, slow to reload.', dmg: 82, v: 86, draw: .25, rel: 2.1, mine: [.08, .55], ammo: 12 },
   shield: { n: 'Heater shield', d: 'Stops arrows and covers you from the sides.', cost: 2000 }
 };
 export const GADGETS = {
@@ -77,10 +77,14 @@ export function createBattle(opt = {}) {
   const weap = u => u.disarmed ? WEAPONS.fists : WEAPONS[u.prim];
   const ranged = u => u.slot === 2 && u.sec !== 'shield' ? SECOND[u.sec] : null;
   S.weap = weap; S.ranged = ranged; S.usesShield = usesShield;
-  function kill(u, by, ang) {
+  /* A killing cut from a sword can take off what it meets. One bit each: head 1, left arm 2, right arm 4, left leg 8, right leg 16 */
+  function severs(u, by, src, c) {
+    if (S.mild || src !== 'blade' || !c || c.stab || !by || by.disarmed || !['sword', 'longsword'].includes(by.prim)) return 0; const h = (u.id * 7.31 + u.deaths * 13.7 + (u.hitN || 0) * 3.17) % 1, head = c.part === 'head' || c.part === 'body' && c.y > u.y + 1.38 && !(u.act?.k === 'down');
+    if (h > (by.ai ? .65 : 1)) return 0; if (head) return 1; const l = hyp(c.vx, c.vz) || 1, cs = Math.cos(u.yaw), sn = Math.sin(u.yaw), left = (c.x - u.x - c.vx / l * .15) * cs - (c.z - u.z - c.vz / l * .15) * sn > 0; return c.part === 'leg' ? left ? 8 : 16 : left ? 2 : 4; }
+  function kill(u, by, ang, cut = 0) {
     u.dead = true; u.deadT = 0; u.act = null; u.block = false; u.deathA = adiff(ang, u.yaw); u.deaths++; u.resp = u.ai ? R(5, 9) : 5; S.tickets[u.team] = Math.max(0, S.tickets[u.team] - 1);
     if (by && by.team !== u.team) { by.kills++; by.score += 100; }
-    u.body = { prim: false, sec: false }; const lay = (w, s, part) => S.items.push({ k: 'weapon', w, x: u.x + Math.cos(u.yaw) * s, z: u.z - Math.sin(u.yaw) * s, y: u.y, t: 70, body: u.body, part, ammo: Math.max(6, u.ammo) }); // what he carried can be taken from him
+    u.body = { prim: false, sec: false, cut }; const lay = (w, s, part) => S.items.push({ k: 'weapon', w, x: u.x + Math.cos(u.yaw) * s, z: u.z - Math.sin(u.yaw) * s, y: u.y, t: 70, body: u.body, part, ammo: Math.max(6, u.ammo) }); // what he carried can be taken from him
     if (!u.disarmed && u.prim !== 'fists') lay(u.prim, -.5, 'prim'); lay(u.sec, .5, 'sec');
     S.emit('die', { u, by });
   }
@@ -91,7 +95,7 @@ export function createBattle(opt = {}) {
     u.hp -= dmg; u.hurtT = .3; u.kx += Math.sin(ang) * kb; u.kz += Math.cos(ang) * kb; u.lastBy = by; if (src !== 'burn') knock(u, c, ang, .5 + kb * .22);
     if (u.act && (u.act.k === 'use' || u.act.k === 'draw')) u.act = null;
     S.emit('hurt', { u, by, dmg, ang, src, c });
-    if (u.hp <= 0) { u.hp = 0; kill(u, by, ang); } else if (u.ai && by && !by.dead && (!u.tgt || rnd() < .35)) u.tgt = by;
+    if (u.hp <= 0) { u.hp = 0; kill(u, by, ang, severs(u, by, src, c)); } else if (u.ai && by && !by.dead && (!u.tgt || rnd() < .35)) u.tgt = by;
     return true;
   }
   // remember where and how hard a body was struck, so it can be drawn giving way there

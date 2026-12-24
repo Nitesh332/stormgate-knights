@@ -174,8 +174,16 @@ function buildBody(q) {
   // scabbard on the left hip, for everyone with a blade
   b.var = [V.hip, 1]; b.cyl('leather', .016, .024, .72, .225, .66, -.12, pe, { rx: .42, uv: 1 }).cyl('steel', .012, .019, .06, .225, .335, -.266, pe, { rx: .42 });
   b.var = [0, 0];
-  const res = {}; for (const k in b.m) { const m = b.m[k], g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(m.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(m.n, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(m.uv, 2)); g.setAttribute('aSk', new T.Float32BufferAttribute(m.sk, 3)); g.setAttribute('aVa', new T.Float32BufferAttribute(m.va, 2)); g.setAttribute('aC', new T.Float32BufferAttribute(m.c, 3)); g.setIndex(m.i); res[k] = g; }
+  const res = {}; for (const k in b.m) { const m = b.m[k], ct = cutSeams(m), g = new T.BufferGeometry(); g.setAttribute('aCt', new T.Float32BufferAttribute(ct, 2)); g.setAttribute('position', new T.Float32BufferAttribute(m.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(m.n, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(m.uv, 2)); g.setAttribute('aSk', new T.Float32BufferAttribute(m.sk, 3)); g.setAttribute('aVa', new T.Float32BufferAttribute(m.va, 2)); g.setAttribute('aC', new T.Float32BufferAttribute(m.c, 3)); g.setIndex(m.i); res[k] = g; }
   return res;
+}
+
+/* Where head, forearm or shin can come off: triangles across the seam get their own corners, so they can vanish when it parts */
+const PART = { [B.head]: 1, [B.faL]: 2, [B.haL]: 2, [B.itL]: 2, [B.faR]: 3, [B.haR]: 3, [B.shL]: 4, [B.ftL]: 4, [B.shR]: 5, [B.ftR]: 5 };
+function cutSeams(m) {
+  const part = b => PART[b] || 0, n = m.count, side = [], ct = []; for (let i = 0; i < n; i++) { const a = part(m.sk[i * 3]), b = part(m.sk[i * 3 + 1]); side.push(m.sk[i * 3 + 2] > .5 ? b : a); ct.push(0, a === b ? 0 : Math.max(a, b)); }
+  for (let t = 0; t < m.i.length; t += 3) { const q = [m.i[t], m.i[t + 1], m.i[t + 2]], g = Math.max(...q.map(i => side[i])); if (q.every(i => side[i] === g)) continue; q.forEach((i, k) => { m.i[t + k] = m.count; m.p.push(...m.p.slice(i * 3, i * 3 + 3)); m.n.push(...m.n.slice(i * 3, i * 3 + 3)); m.uv.push(...m.uv.slice(i * 2, i * 2 + 2)); m.sk.push(...m.sk.slice(i * 3, i * 3 + 3)); m.va.push(...m.va.slice(i * 2, i * 2 + 2)); m.c.push(...m.c.slice(i * 3, i * 3 + 3)); ct.push(g, ct[i * 2 + 1]); }); }
+  return ct;
 }
 
 /* ---------- pose maths ---------- */
@@ -299,11 +307,12 @@ export class Army {
     s.rag.step(dt, S.nav); let x = s.rag.x; if (rise) { for (let i = 0; i < RP.length; i++) RP[i] = lerp(x[i], to[i], rise); x = RP; }
     const g = (i, o) => o.set(x[i * 3], x[i * 3 + 1], x[i * 3 + 2]), hm = g(0, v()).add(g(3, t1)).multiplyScalar(.5), sm = g(6, v()).add(g(9, t1)).multiplyScalar(.5), up = v().copy(sm).sub(hm).normalize(), P = F[B.pelvis], C = F[B.chest], H = F[B.head], zp = v().crossVectors(g(0, t1).sub(g(3, t2)), up), zc = v().crossVectors(g(6, t1).sub(g(9, t2)), up);
     P.yz(up, zp); P.p.copy(hm).addScaledVector(up, .04); C.yz(up, zc); C.p.copy(sm).addScaledVector(up, -.305).addScaledVector(C.z, .01); H.p.copy(sm).addScaledVector(up, .105).addScaledVector(C.z, .015); H.yz(g(12, t1).sub(H.p), C.z);
-    const limb = (A, D, a, m, b, fw, sg) => { g(a, A.p); g(m, D.p); g(b, t1); t2.copy(D.p).sub(t3.copy(A.p).add(t1).multiplyScalar(.5)).multiplyScalar(sg).addScaledVector(fw, .1); A.yz(t3.copy(A.p).sub(D.p), t2); D.yz(t3.copy(D.p).sub(t1), t2); };
-    limb(F[B.thL], F[B.shL], 0, 1, 2, P.z, 1); limb(F[B.thR], F[B.shR], 3, 4, 5, P.z, 1); limb(F[B.uaL], F[B.faL], 6, 7, 8, C.z, -1); limb(F[B.uaR], F[B.faR], 9, 10, 11, C.z, -1);
+    const R = s.rag, limb = (A, D, a, m, b, fw, sg, bit) => { g(a, A.p); if (R.cut & bit) { g(R.g[bit], t1); A.yz(t3.copy(A.p).sub(t1), fw); g(m, D.p); g(b, t1); D.yz(t3.copy(D.p).sub(t1), s.hz[bit]); s.hz[bit].copy(D.z); return; } g(m, D.p); g(b, t1); t2.copy(D.p).sub(t3.copy(A.p).add(t1).multiplyScalar(.5)).multiplyScalar(sg).addScaledVector(fw, .1); A.yz(t3.copy(A.p).sub(D.p), t2); D.yz(t3.copy(D.p).sub(t1), t2); };
+    limb(F[B.thL], F[B.shL], 0, 1, 2, P.z, 1, 8); limb(F[B.thR], F[B.shR], 3, 4, 5, P.z, 1, 16); limb(F[B.uaL], F[B.faL], 6, 7, 8, C.z, -1, 2); limb(F[B.uaR], F[B.faR], 9, 10, 11, C.z, -1, 4); if (R.cut & 1) { g(R.g.neck, H.p); H.yz(g(12, t1).sub(H.p), g(R.g.front, t2).sub(H.p)); }
     for (const [f, sh, i] of [[F[B.ftL], F[B.shL], 2], [F[B.ftR], F[B.shR], 5]]) { g(i, f.p); f.yz(t1.copy(sh.y).addScaledVector(sh.z, -.35 * (1 - rise)), sh.z); }
     for (const [h, f, i] of [[F[B.haL], F[B.faL], 8], [F[B.haR], F[B.faR], 11]]) { h.y.copy(f.y); h.z.copy(f.z); h.x.copy(f.x); g(i, h.p).addScaledVector(f.y, .058); }
     const I = F[B.itR]; g(13, I.p); I.yz(g(14, t1).sub(I.p), t2.set(0, 1, 0).addScaledVector(C.z, .1)); const A = F[B.faL], L = F[B.itL], o = s.off, un = (q, a) => q.set(0, 0, 0).addScaledVector(A.x, a[0]).addScaledVector(A.y, a[1]).addScaledVector(A.z, a[2]); un(L.p, o[0]).add(A.p); L.yz(un(t1, o[1]), un(t2, o[2])); const N = F[B.nock]; N.p.copy(I.p); N.yz(I.y, I.z);
+    const cut = u.dead && u.body?.cut || 0; if (cut && !R.cut) { const h = u.hit; s.hz = { 2: F[B.faL].z.clone(), 4: F[B.faR].z.clone(), 8: F[B.shL].z.clone(), 16: F[B.shR].z.clone() }; H.at(t1, [0, 0, .12]); R.sever(cut, [H.p.x, H.p.y, H.p.z], [t1.x, t1.y, t1.z], h ? [h.dx, h.dy, h.dz] : [0, 0, 0]); }
     this.skirt(s, 0, 0, row, dt); this.write(row);
   }
   toWorld(f) { // local to the root, into the world
@@ -331,11 +340,12 @@ export class Army {
 const aimF = new Frame(), F0 = v();
 
 /* ---------- shaders ---------- */
-const HEAD = `attribute vec3 aSk; attribute vec2 aVa; attribute vec3 aC; attribute vec4 iA; attribute vec4 iC; uniform highp sampler2D tBones; varying vec3 vKC; varying vec4 vKI; varying vec4 vKT; varying vec3 vKP;
+const HEAD = `attribute vec3 aSk; attribute vec2 aVa; attribute vec2 aCt; attribute vec3 aC; attribute vec4 iA; attribute vec4 iC; uniform highp sampler2D tBones; varying vec3 vKC; varying vec4 vKI; varying vec4 vKT; varying vec3 vKP;
 mat4 kBone(float b){int r=int(iA.x+.5),c=int(b+.5)*3;vec4 a=texelFetch(tBones,ivec2(c,r),0),d=texelFetch(tBones,ivec2(c+1,r),0),e=texelFetch(tBones,ivec2(c+2,r),0);return mat4(a.x,d.x,e.x,0.,a.y,d.y,e.y,0.,a.z,d.z,e.z,0.,a.w,d.w,e.w,1.);}
-mat4 kSkin(){return kBone(aSk.x)*(1.-aSk.z)+kBone(aSk.y)*aSk.z;}
+bool kOut(float g){return g>.5&&((int(max(-iC.z,0.)+.5)>>(int(g+.5)-1))&1)==1;}
+mat4 kSkin(){float w=kOut(aCt.y)?step(.5001,aSk.z):aSk.z;return kBone(aSk.x)*(1.-w)+kBone(aSk.y)*w;}
 float dig(float v,float p){return mod(floor(v/p+.0001),10.);}
-bool kShow(){float c=aVa.x,b=iA.y+.01;if(c<.5)return true;if(c<1.5)return abs(aVa.y-iA.z)<.1;if(c<2.5)return abs(aVa.y-dig(b,1.))<.1;if(c<3.5)return abs(aVa.y-dig(b,10.))<.1;if(c<4.5)return abs(aVa.y-dig(b,100.))<.1;if(c<5.5)return abs(aVa.y-dig(b,1000.))<.1;return abs(aVa.y-dig(b,10000.))<.1;}
+bool kShow(){if(kOut(aCt.x))return false;float c=aVa.x,b=iA.y+.01;if(c<.5)return true;if(c<1.5)return abs(aVa.y-iA.z)<.1;if(c<2.5)return abs(aVa.y-dig(b,1.))<.1;if(c<3.5)return abs(aVa.y-dig(b,10.))<.1;if(c<4.5)return abs(aVa.y-dig(b,100.))<.1;if(c<5.5)return abs(aVa.y-dig(b,1000.))<.1;return abs(aVa.y-dig(b,10000.))<.1;}
 `;
 export function skinMaterial(m, tex) {
   const prev = m.userData.patch; if (m.userData.bones) { m.userData.bones.value = tex; return; } const bones = m.userData.bones = { value: tex };
