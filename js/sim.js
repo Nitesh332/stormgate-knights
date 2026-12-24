@@ -51,10 +51,11 @@ export function createBattle(opt = {}) {
     const u = { id: S.units.length, team, ai: true, x: 0, y: 0, z: 0, vx: 0, vz: 0, kx: 0, kz: 0, yaw: 0, pitch: 0, hp: 100, dead: true, deadT: 99, resp: 0, act: null, combo: 0, comboT: 0, block: false, blkT: 0, crouch: false, burn: 0, burnBy: null, inv: 0, r: .38, spd: 0, helm: [0, 1, 2, 3, 3][rnd() * 5 | 0], log: { fled: 0, post: 0, cruel: 0 }, flee: 0, shaken: false, skin: rnd(), hurtT: 0, cry: 0, kickT: 0, buff: 0, kills: 0, deaths: 0, score: 0, rel: 0, draw: 0, runN: false, tgt: null, thT: rnd() * .2, obj: -1, objT: 0, side: rnd() < .5 ? -1 : 1, atkCd: 0, skill: clamp(skill + R(-.2, .2), .05, .95), role: i % 4 === 3 ? 'guard' : 'attack', wantYaw: 0, mvx: 0, mvz: 0, wantRun: false, wantBlock: false, disarmed: false, stuck: 0 };
     kitFor(u, aiKit()); S.units.push(u); return u;
   }
+  const full = u => u === S.player && !u.ai ? 200 : 100; S.full = full; // the player can take twice what a soldier can
   function place(u, at) { u.jy = u.jv = 0;
     let x = at.x, z = at.z; for (let k = 0; k < 40; k++) { const a = R(0, TAU), d = R(1, at.r || 10); x = at.x + Math.cos(a) * d * 1.4; z = at.z + Math.sin(a) * d * .7; if (!nav.blocked(x, z)) break; }
     if (nav.blocked(x, z)) { x = at.x; z = at.z; }
-    Object.assign(u, { x, z, y: nav.h(x, z), vx: 0, vz: 0, kx: 0, kz: 0, hp: 100, dead: false, act: null, block: false, burn: 0, inv: 1.5, tgt: null, obj: -1, objT: 0, slot: 1, rel: 0, draw: 0, disarmed: false, buff: 0, crouch: false, wantSlot: 0, flee: 0, shaken: false });
+    Object.assign(u, { x, z, y: nav.h(x, z), vx: 0, vz: 0, kx: 0, kz: 0, hp: full(u), dead: false, act: null, block: false, burn: 0, inv: 1.5, tgt: null, obj: -1, objT: 0, slot: 1, rel: 0, draw: 0, disarmed: false, buff: 0, crouch: false, wantSlot: 0, flee: 0, shaken: false });
     u.yaw = u.wantYaw = Math.atan2(-x * .2, (u.team ? -1 : 1) * 40); S.emit('spawn', { u });
   }
   const spawnOpts = t => [{ x: map.spawns[t].x, z: map.spawns[t].z, n: 'Camp', r: 10 }, ...S.flags.filter(f => f.own === t).map(f => ({ x: f.x, z: f.z, n: f.n, r: 7, hot: f.cnt[1 - t] > 0 }))];
@@ -140,7 +141,7 @@ export function createBattle(opt = {}) {
     hurl(u) { if (!free(u) || !u.thr || u.thr.c <= 0) return false; u.act = { k: 'throw', t: 0, dur: .55, what: u.thr.k, done: false }; u.block = false; return true; },
     hurlWeapon(u) { if (!free(u) || u.disarmed || u.prim === 'fists' || u.slot !== 1) return false; u.act = { k: 'throw', t: 0, dur: .6, what: 'weapon', done: false }; u.block = false; return true; },
     cry(u) { if (!free(u) || u.cry > 0) return false; u.cry = 18; u.act = { k: 'cry', t: 0, dur: 1.1 }; let n = 0; around(u.x, u.z, 14, a => { if (a.team === u.team) { a.buff = 8; n++; if (a.ai && u === S.player) { a.lead = 14; } } }); S.emit('cry', { u, n }); return true; },
-    gadget(u, i) { const g = u.gad[i]; if (!g || g.c <= 0 || !free(u)) return false; if (g.k === 'elixir' && u.hp >= 100) return false; g.c--; u.act = { k: 'use', t: 0, dur: .7, g: g.k, done: false }; u.block = false; return true; },
+    gadget(u, i) { const g = u.gad[i]; if (!g || g.c <= 0 || !free(u)) return false; if (g.k === 'elixir' && u.hp >= full(u)) return false; g.c--; u.act = { k: 'use', t: 0, dur: .7, g: g.k, done: false }; u.block = false; return true; },
     interact(u) { const b = find(u); if (!b || !free(u)) return null;
       if (b.k === 'crate') { refill(u); S.emit('pick', { u, k: 'crate' }); return 'crate'; }
       b.gone = true; if (b.body) b.body[b.part] = true; u.act = null; u.block = false;
@@ -205,8 +206,8 @@ export function createBattle(opt = {}) {
     else if (a.k === 'throw') { if (!a.done && a.t > .3) { a.done = true; if (a.what === 'weapon') { shoot(u, { k: 'weapon', w: u.prim, v: 19, dmg: 70, up: 1.2 }); u.disarmed = true; } else { u.thr.c--; a.what === 'knives' ? shoot(u, { k: 'knife', v: 26, dmg: 34, up: .8 }) : shoot(u, { k: 'fireball', v: 19, dmg: 10, up: 2 }); } S.emit('throw', { u, k: a.what }); } if (a.t > a.dur) u.act = null; }
     else if (a.k === 'use') {
       if (!a.done && a.t > .45) { a.done = true; const fx = u.x + Math.sin(u.yaw) * 1.1, fz = u.z + Math.cos(u.yaw) * 1.1, y = nav.h(fx, fz), it = o => S.items.push({ x: fx, z: fz, y, team: u.team, by: u, rot: u.yaw, ...o });
-        if (a.g === 'elixir') u.hp = 100; if (a.g === 'fire') { u.fireAmmo = 10; if (u.sec !== 'shield') u.slot = 2; }
-        if (a.g === 'apothecary') around(u.x, u.z, 8, e => { if (e.team === u.team && e.hp < 100) { if (e !== u) u.score += 15; e.hp = Math.min(100, e.hp + 55); } });
+        if (a.g === 'elixir') u.hp = full(u); if (a.g === 'fire') { u.fireAmmo = 10; if (u.sec !== 'shield') u.slot = 2; }
+        if (a.g === 'apothecary') around(u.x, u.z, 8, e => { if (e.team === u.team && e.hp < full(e)) { if (e !== u) u.score += 15; e.hp = Math.min(full(e), e.hp + 55); } });
         if (a.g === 'banner') it({ k: 'banner', t: 45 }); if (a.g === 'crate') it({ k: 'crate', t: 90 }); if (a.g === 'barrel') it({ k: 'barrel', t: 120 }); S.emit('gadget', { u, k: a.g }); }
       if (a.t > a.dur) u.act = null;
     } else if (a.t > a.dur) { u.act = null; if (a.k === 'down') u.inv = .4; }
@@ -218,9 +219,9 @@ export function createBattle(opt = {}) {
     const w = weap(u), k = u.act?.k; let mx = u.mvx, mz = u.mvz; const l = hyp(mx, mz); if (l > 1) { mx /= l; mz /= l; }
     const fwd = l > .1 ? Math.cos(adiff(Math.atan2(mx, mz), u.yaw)) : 0;
     u.runN = u.wantRun && l > .3 && fwd > .35 && !u.block && !u.crouch && (!k || k === 'atk') && !(ranged(u) && k === 'draw');
-    let sp = (u.runN ? u.ai ? 5.7 : 7.3 : u.ai ? 3.1 : 3.8) * (u.slot === 1 ? w.spd : 1.02) * (u.sec === 'shield' && u.slot === 2 ? 1.06 : 1);
+    let sp = (u.runN ? 5.7 : 3.1) * (u.slot === 1 ? w.spd : 1.02) * (u.sec === 'shield' && u.slot === 2 ? 1.06 : 1);
     if (u.crouch) sp *= .5; if (u.block) sp *= .62; if (fwd < -.2) sp *= .75; if (k === 'atk') sp *= .72; if (k === 'draw' || k === 'use') sp *= u.ai || k === 'use' ? .45 : .7; if (k === 'stun' || k === 'kick') sp *= .15; if (k === 'down') sp = 0; if (k === 'cry') sp *= .4; if (u.buff > 0) sp *= 1.08;
-    const c = 1 - Math.exp(-(u.jy ? 2 : u.ai ? l > .1 ? 7.5 : 10 : 14) * dt); u.vx += (mx * sp - u.vx) * c; u.vz += (mz * sp - u.vz) * c;
+    const c = 1 - Math.exp(-(u.jy ? 2 : l > .1 ? 7.5 : 10) * dt); u.vx += (mx * sp - u.vx) * c; u.vz += (mz * sp - u.vz) * c;
     const q = Math.exp(-7 * dt); u.kx *= q; u.kz *= q;
     tmp.x = u.x + (u.vx + u.kx) * dt; tmp.z = u.z + (u.vz + u.kz) * dt; nav.collide(tmp, u.r);
     const ok = (x, z) => { const y = nav.h(x, z), d = hyp(x - u.x, z - u.z); return y > SEA + .15 && (y - u.y + (u.jy || 0)) < d * 1.25 + .02; };
@@ -324,7 +325,7 @@ export function createBattle(opt = {}) {
     }
     S.shots = S.shots.filter(s => !s.gone);
     for (const it of S.items) { it.t -= dt; if (it.t <= 0) it.gone = true; if (it.lit != null) { it.lit -= dt; if (it.lit <= 0 && !it.gone) { it.gone = true; boom(it.x, it.y + .4, it.z, 6, 105, it.by, it.team); } }
-      if (it.k === 'banner') around(it.x, it.z, 9, e => { if (e.team === it.team) e.hp = Math.min(100, e.hp + 5 * dt); }); if (it.k === 'crate') around(it.x, it.z, 2, e => { if (e.ai && e.team === it.team) refill(e); }); }
+      if (it.k === 'banner') around(it.x, it.z, 9, e => { if (e.team === it.team) e.hp = Math.min(full(e), e.hp + 5 * dt); }); if (it.k === 'crate') around(it.x, it.z, 2, e => { if (e.ai && e.team === it.team) refill(e); }); }
     S.items = S.items.filter(i => !i.gone);
     for (const f of S.fires) { f.t -= dt; around(f.x, f.z, f.r, e => { if (e.team !== f.team && Math.abs(e.y - f.y) < 1.5) { e.burn = Math.max(e.burn, 1.5); e.burnBy = f.by; } }); for (const it of S.items) if (it.k === 'barrel' && !it.lit && hyp(it.x - f.x, it.z - f.z) < f.r) it.lit = .5; } S.fires = S.fires.filter(f => f.t > 0);
     /* flags */

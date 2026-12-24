@@ -30,3 +30,7 @@ Textures, sky, rocks, ferns, barrel, crate and door: [Poly Haven](https://polyha
 ## Phone files
 
 Phones load a small copy of the pictures and models from `assets/lite`. After changing anything in `assets`, run `python3 tools/lite.py` and raise `V` in `js/assets.js`, because browsers keep these files.
+
+## Costumes
+
+`COSTUMES` in `js/knight.js` lists what the player can wear. The extra parts (capes, fur, horns, crown, plume) are built in `buildBody` and shown by costume number; the colours are in the steel and cloth materials in `js/main.js`. Each costume has a menu picture in `assets/costumes`. Costumes change only the looks.
