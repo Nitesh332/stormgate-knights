@@ -26,3 +26,7 @@ Double-click `play.command`, or run `npm start`. It needs Node.js and opens the 
 ## Credits
 
 Textures, sky, rocks, ferns, barrel, crate and door: [Poly Haven](https://polyhaven.com), CC0. Rendering: [three.js](https://threejs.org), MIT (`vendor/LICENSE`). Knights, buildings, trees and sounds are made in code.
+
+## Phone files
+
+Phones load a small copy of the pictures and models from `assets/lite`. After changing anything in `assets`, run `python3 tools/lite.py` and raise `V` in `js/assets.js`, because browsers keep these files.
