@@ -20,7 +20,7 @@ class Mesh {
   get count() { return this.p.length / 3; }
 }
 class Builder {
-  constructor(q) { this.q = q; this.m = { steel: new Mesh(), mail: new Mesh(), cloth: new Mesh(), leather: new Mesh(), wood: new Mesh() }; this.var = [0, 0]; this.uvs = 3; }
+  constructor(q) { this.q = q; this.m = { steel: new Mesh(), mail: new Mesh(), cloth: new Mesh(), leather: new Mesh(), wood: new Mesh(), skin: new Mesh() }; this.var = [0, 0]; this.uvs = 3; }
   seg(n) { return Math.max(5, Math.round(n * this.q)); }
   /* Loft a tube through rings {y,rx,rz,cx,cz,b0,b1,w,pw,c}. a0..a1 limits the sweep, so plates can wrap only part of a limb. */
   loft(mat, rings, o = {}) {
@@ -54,6 +54,23 @@ class Builder {
   cyl(mat, r0, r1, h, x, y, z, b, o = {}) { const g = new T.CylinderGeometry(r1, r0, h, this.seg(o.n || 12), 1); const M = new T.Matrix4().makeRotationFromEuler(new T.Euler(o.rx || 0, o.ry || 0, o.rz || 0)).setPosition(x, y, z); return this.geo(mat, g, M, b, { uv: .5, ...o }); }
 }
 
+/* A human head. The shape is a sphere pushed into brow, nose, lips, cheeks and chin; its colours are painted by the skin shader from the same heights (EYE) */
+export const EYE = 1.645;
+const bump = (v, m, w) => Math.exp(-(((v - m) / w) ** 2)), sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function headAt(a, ph) { // a: angle from the front, ph: 0 crown .. PI chin
+  const c = Math.cos(ph), y = .013 + .117 * c, s = Math.sin(ph) ** (y < 0 ? .6 : .82), jaw = 1 - .27 * sm(-.025, -.1, y), ca = Math.cos(a), sa = Math.sin(a); let x = .0765 * s * jaw * Math.sign(sa) * Math.abs(sa) ** .92, z = (ca > 0 ? .087 : .1) * s * (ca > 0 ? 1 - .02 * sm(-.03, -.1, y) : 1 - .3 * sm(-.01, -.1, y)) * Math.sign(ca) * Math.abs(ca) ** .86;
+  if (ca > 0) { const m = Math.abs(x), nose = y > -.034 ? sm(.045, -.03, y) : sm(-.045, -.034, y);
+    z += .032 * bump(x, 0, .0066 + .0055 * nose) * nose + .008 * bump(m, .0115, .006) * bump(y, -.034, .007) - .0125 * bump(m, .031, .0155) * bump(y, .001, .0125) - .003 * bump(m, .012, .006) * bump(y, .012, .012) + .0065 * bump(m, .027, .021) * bump(y, .021, .0075) + .0055 * bump(m, .046, .016) * bump(y, -.022, .014) + .0062 * bump(x, 0, .019) * (bump(y, -.0525, .0042) + 1.1 * bump(y, -.0615, .0048)) - .003 * bump(x, 0, .022) * bump(y, -.057, .0022) - .003 * bump(x, 0, .02) * bump(y, -.071, .005) + .009 * bump(x, 0, .02) * bump(y, -.088, .012) - .0035 * bump(m, .036, .012) * bump(y, -.05, .014); }
+  return [x, y, z]; }
+function face(b, bare) {
+  const hd = B.head, nu = Math.max(8, Math.round(46 * b.q)), nv = Math.max(8, Math.round(48 * b.q)), grid = f => { const P = [], U = [], I = [], W = nu + 1; for (let j = 0; j <= nv; j++) { let t = j / nv; const ph = Math.PI * (t + .055 * Math.sin(t * Math.PI * 2) * -1); for (let i = 0; i <= nu; i++) { const u = i / nu * 2 - 1, a = Math.PI * Math.sign(u) * Math.abs(u) ** 1.55; const [x, y, z] = f(a, ph); P.push(x, y + EYE, z); U.push(i / nu, j / nv); if (i < nu && j < nv) { const k = j * W + i; I.push(k, k + W, k + 1, k + 1, k + W, k + W + 1); } } } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g; };
+  // c: which paint the shader uses. 1 skin, 2 eyeball, 3 hair
+  b.geo('skin', grid(headAt), null, hd, { c: 1 }); b.loft('skin', [{ y: 1.47, rx: .056, rz: .06, cz: -.012 }, { y: 1.52, rx: .054, rz: .058, cz: -.012 }, { y: 1.585, rx: .055, rz: .062, cz: -.018 }], { n: 16, b: hd });
+  if (b.q > .4) for (const s of [-1, 1]) { b.ball('skin', .0142, s * .031, EYE + .001, .0645, hd, { c: 2, n: 18, m: 16 }); b.ball('skin', .0155, s * .031, EYE + .0012, .064, hd, { n: 18, m: 10, t1: Math.PI * .41, rx: .2 }).ball('skin', .0153, s * .031, EYE + .0008, .0637, hd, { n: 18, m: 10, t0: Math.PI * .715, t1: Math.PI * .285, rx: .06 });
+    b.ball('skin', .021, s * .0765, EYE - .008, -.006, hd, { sx: .36, sy: 1.35, sz: .8, ry: s * -.35 }).ball('skin', .012, s * .082, EYE - .01, -.003, hd, { sx: .3, sy: 1.4, sz: .7, c: .55 }); }
+  if (bare) b.geo('skin', grid((a, ph) => { const p = headAt(a, ph), A = Math.abs(a), line = A < .9 ? lerp(.083, .062, sm(.25, .9, A)) : A < 1.75 ? lerp(.062, .004, sm(.95, 1.4, A)) : lerp(.004, -.07, sm(1.75, 2.3, A)), m = sm(-.006, .012, p[1] - line), l = Math.hypot(...p) || 1, k = 1 + (m * (.0125 + .004 * Math.sin(a * 7 + ph * 5) + .003 * Math.sin(a * 17 - ph * 9)) - (1 - m) * .012) / l; return p.map(v => v * k); }), null, hd, { c: 3 });
+}
+
 function buildBody(q) {
   const b = new Builder(q), R = (y, rx, rz, o = {}) => ({ y, rx, rz, ...o });
   /* torso: mail shirt under a cloth surcoat, breastplate on top for the heavily armoured */
@@ -79,7 +96,7 @@ function buildBody(q) {
   for (const s of [-1, 1]) for (const y of [1.17, 1.3]) b.box('leather', .012, .026, .11, s * .19, y, 0, ch);
   b.var = [0, 0];
   /* gorget and mail collar */
-  b.uvs = 9; b.loft('mail', [R(1.43, .172, .13, { b0: ch, c: .85 }), R(1.475, .135, .115, { b0: ch }), R(1.52, .092, .1, { b0: ch, b1: B.head, w: .4 }), R(1.6, .085, .098, { b0: B.head })], { n: 24 });
+  b.uvs = 9; b.loft('mail', [R(1.43, .172, .13, { b0: ch, c: .85 }), R(1.475, .135, .115, { b0: ch }), R(1.515, .092, .1, { b0: ch, b1: B.head, w: .4 }), R(1.548, .08, .09, { b0: B.head })], { n: 24 });
   /* arms */
   for (const s of [-1, 1]) {
     const L = s > 0, ua = L ? B.uaL : B.uaR, fa = L ? B.faL : B.faR, ha = L ? B.haL : B.haR, sx = s * J.sh[0], ex = s * J.el[0], wx = s * J.wr[0], z = -.01;
@@ -136,10 +153,11 @@ function buildBody(q) {
   for (const s of [-1, 1]) b.box('leather', .07, .011, .02, s * .044, 1.624, .124, hd, { ry: s * .34, ...dark });
   b.box('leather', .16, .1, .1, 0, 1.58, .055, hd, dark);
   b.var = [V.helm, 3]; // kettle hat over a mail coif
-  b.loft('steel', [R(1.645, .168, .186), R(1.649, .171, .189), R(1.672, .13, .146), R(1.684, .107, .124), R(1.74, .098, .114, { ridge: .003 }), R(1.79, .07, .083), R(1.813, .03, .036), R(1.818, .002, .002)], { n: 32, b: hd });
-  b.loft('steel', [R(1.645, .168, .186), R(1.668, .11, .126)], { n: 32, b: hd, flip: 1 });
-  b.uvs = 9; b.loft('mail', [R(1.5, .098, .108, { b0: hd }), R(1.56, .093, .112), R(1.62, .093, .112), R(1.68, .092, .11)], { n: 24, b: hd }); b.box('leather', .1, .02, .02, 0, 1.63, .102, hd, dark);
-  b.uvs = 2.2; b.loft('cloth', [R(1.545, .096, .116, { c: .55 }), R(1.6, .097, .119, { c: .6 }), R(1.614, .094, .115, { c: .5 })], { n: 20, b: hd });
+  const up = p => [p[0], p[1] + .024, p[2]];
+  b.loft('steel', [R(1.645, .168, .186), R(1.649, .171, .189), R(1.672, .13, .146), R(1.684, .107, .124), R(1.74, .098, .114, { ridge: .003 }), R(1.79, .07, .083), R(1.813, .03, .036), R(1.818, .002, .002)], { n: 32, b: hd, t: up });
+  b.loft('steel', [R(1.645, .168, .186), R(1.668, .11, .126)], { n: 32, b: hd, flip: 1, t: up });
+  b.uvs = 9; b.loft('mail', [R(1.5, .098, .108, { b0: hd }), R(1.56, .09, .112), R(1.62, .091, .113), R(1.7, .09, .112)], { n: 24, b: hd, a0: .82, a1: Math.PI * 2 - .82 }); b.uvs = 3; b.loft('leather', [R(1.55, .082, .1), R(1.62, .084, .099), R(1.68, .085, .1)], { n: 10, b: hd, a0: .74, a1: .9 }); b.loft('leather', [R(1.55, .082, .1), R(1.62, .084, .099), R(1.68, .085, .1)], { n: 10, b: hd, a0: -.9, a1: -.74 });
+  face(b, false); b.var = [V.helm, 4]; face(b, true); // bare-headed, for those who stand before the court
   b.var = [0, 0];
 
   /* ---------- items. Right-hand items: grip at the origin, blade along +Y, edge along Z ---------- */
@@ -241,6 +259,8 @@ export class Army {
     else if (k === 'use') { rate = 12; mixK(GUARD.fists, K(-.14, -.1, .42, .3, .3, .9, 0, .35), ease(Math.sin(clamp(act.t / act.dur, 0, 1) * Math.PI))); }
     else if (k === 'stun') { rate = 16; const q = Math.sin(clamp(act.t / act.dur, 0, 1) * Math.PI); mixK(GUARD[wn], K(-.33, -.04, .12, -.4, .7, .1, -.25, -.06), q * .8); }
     else if (k === 'kick') { legKick = Math.sin(clamp(act.t / act.dur, 0, 1) * Math.PI); mixK(GUARD[wn], K(-.28, .05, .12, -.1, .9, .2, -.2, -.2), legKick); }
+    if (u.rest && !act) mixK(pk, wn === 'spear' ? K(-.31, -.1, .2, .03, 1, .06, 0, 0) : K(-.3, -.3, .16, .03, -.97, .28, 0, .02), 1); // standing easy, weapon at the side
+    if (u.bound) mixK(pk, K(-.045, -.34, .23, .1, .4, .9, 0, u.kneel ? .26 : .16), 1); if (u.kneel) { crouch = .415; rate = 6; headP += .12; }
     if (rg) { const d = k === 'draw' ? ease(clamp(act.t / act.dur, 0, 1)) : 0; rate = u.ai ? 16 : 30; pitch = u.pitch; if (u.sec === 'bow') mixK(K(-.06, -.02, .3, 0, 0, 1, -.5, .02), K(-.13, .3, .0, 0, 0, 1, -1.05, -.02), d); else mixK(K(-.14, .06, .2, .3, .1, 1, -.35, .08), K(-.13, .24, .16, .02, 0, 1, -.45, .06), Math.max(d, u === S.player ? .6 : .3)); if (u.sec === 'crossbow' && u.rel > .3) mixK(pk, K(-.1, -.12, .32, .1, -.8, .5, -.1, .35), .85); }
     const cur = s.cur || (s.cur = Float64Array.from([...pk, 0, 0, 0, 0, 0, 0])), q = 1 - Math.exp(-rate * dt), q2 = 1 - Math.exp(-12 * dt); for (let i = 0; i < 8; i++) cur[i] += (pk[i] - cur[i]) * q;
     const blT = u.block && !u.dead ? 1 : 0; cur[8] += (blT - cur[8]) * (1 - Math.exp(-18 * dt)); cur[9] += (crouch - cur[9]) * q2; cur[10] += (pitch - cur[10]) * q2; cur[11] += (headP - cur[11]) * q2; cur[12] += (legKick - cur[12]) * (1 - Math.exp(-30 * dt));
@@ -249,23 +269,26 @@ export class Army {
     const al = (s.ax * sn + s.az * c) * .011, as = (s.ax * c - s.az * sn) * .011; spring(s, 'bp', 'bpv', al, 95, 11, dt); spring(s, 'br', 'brv', -as, 95, 11, dt); spring(s, 'bt', 'btv', 0, 110, 12, dt); spring(s, 'hp', 'hpv', -s.bpv * .02, 170, 15, dt); spring(s, 'hr', 'hrv', -s.brv * .02, 170, 15, dt); spring(s, 'gb', 'gbv', 0, 160, 16, dt);
     s.lu += ((k === 'atk' && act.rel && act.t < act.wu + act.cut + .08 ? 1 : 0) - s.lu) * (1 - Math.exp(-(act?.rel ? 27 : 10) * dt)); s.wb += ((k === 'atk' && !act.rel ? 1 : 0) - s.wb) * (1 - Math.exp(-17 * dt)); const wb = s.wb, lu = s.lu, tw = cur[6], lean = cur[7], bp = clamp(s.bp, -.7, .7), bR = clamp(s.br, -.6, .6), bT = clamp(s.bt, -.7, .7);
     /* root and pelvis */
+    const hurt = u.dead || limp ? 0 : clamp((48 - u.hp) / 48, 0, 1); s.puff = clamp((s.puff || 0) + (k === 'atk' ? .16 : run > .5 ? .07 : -.05) * dt * 3, 0, 1); s.brp = (s.brp ?? row) + dt * (1.9 + 3.4 * Math.max(s.puff, hurt)); const deep = 1 + 4 * Math.max(s.puff, hurt), wl = hurt * .3 * (k === 'atk' ? .3 : 1), step = hurt * amp * Math.max(0, Math.sin(ph)); // tired men breathe hard, wounded men stoop and favour one leg
+    const at = u.look || (u.ai && u.tgt && !u.tgt.dead && !u.flee ? u.tgt : null); let hy = 0; if (at && !limp) { hy = Math.atan2(at.x - u.x, at.z - u.z) - u.yaw; hy = clamp(Math.atan2(Math.sin(hy), Math.cos(hy)), -.85, .85); } s.hy = (s.hy || 0) + (hy - (s.hy || 0)) * (1 - Math.exp(-6 * dt));
     root.euler(0, u.yaw, 0); root.p.set(u.x, u.y, u.z);
-    const P = F[B.pelvis], br = Math.sin(time * 1.9 + row) * .006, bob = amp * (run * .5 + .5) * .035 * Math.cos(ph * 2 + .6), lunge = lu * .07;
-    const stance = (1 - amp), py = J.pelvis[1] - .035 * stance - .02 - run * .035 - cur[9] - lunge - wb * .03 + bob - Math.min(.1, (Math.abs(bp) + Math.abs(bR)) * .12);
-    _q.setFromEuler(_e.set(lean * .35 + run * .1 + bp * .3, tw * .42 + Math.sin(ph) * .09 * amp + bT * .3, Math.cos(ph) * .03 * amp + bR * .3, 'YXZ')); P.quat(_q); root.at(P.p, [Math.cos(ph) * .018 * amp - bR * .12, py, lunge * 2 - wb * .1 - cur[12] * .08 + bp * .1]); this.toWorld(P);
-    const C = F[B.chest]; _q2.setFromEuler(_e.set(lean * .75 + run * .14 + br - cur[10] * .75 + bp, tw * .63 - Math.sin(ph) * .16 * amp + bT * .8, bR, 'YXZ')); this.child(C, P, J.pelvis, J.chest, _q2);
-    const H = F[B.head]; _q2.setFromEuler(_e.set(-(lean * .9 + run * .2) + cur[11] - cur[10] * .2 - bp * .5 + clamp(s.hp, -.6, .6), -tw * .95 + Math.sin(ph) * .06 * amp - bT * .5, -bR * .6 + clamp(s.hr, -.5, .5), 'YXZ')); this.child(H, C, J.chest, J.head, _q2);
+    const P = F[B.pelvis], br = Math.sin(s.brp) * .006 * deep, bob = amp * (run * .5 + .5) * .035 * Math.cos(ph * 2 + .6), lunge = lu * .07;
+    const stance = (1 - amp), py = J.pelvis[1] - .035 * stance - .02 - run * .035 - cur[9] - lunge - wb * .03 - step * .055 - hurt * .025 + bob - Math.min(.1, (Math.abs(bp) + Math.abs(bR)) * .12);
+    _q.setFromEuler(_e.set(lean * .35 + run * .1 + bp * .3 + wl * .4, tw * .42 + Math.sin(ph) * .09 * amp + bT * .3, Math.cos(ph) * .03 * amp + bR * .3 + step * .07, 'YXZ')); P.quat(_q); root.at(P.p, [Math.cos(ph) * .018 * amp - bR * .12, py, lunge * 2 - wb * .1 - cur[12] * .08 + bp * .1]); this.toWorld(P);
+    const C = F[B.chest]; _q2.setFromEuler(_e.set(lean * .75 + run * .14 + br - cur[10] * .75 + bp + wl, tw * .63 - Math.sin(ph) * .16 * amp + bT * .8, bR, 'YXZ')); this.child(C, P, J.pelvis, J.chest, _q2);
+    const H = F[B.head]; _q2.setFromEuler(_e.set(-(lean * .9 + run * .2) + cur[11] - cur[10] * .2 - bp * .5 + clamp(s.hp, -.6, .6) - wl * .7, s.hy - tw * .95 + Math.sin(ph) * .06 * amp - bT * .5, -bR * .6 + clamp(s.hr, -.5, .5), 'YXZ')); this.child(H, C, J.chest, J.head, _q2);
     /* legs */
     for (let i = 0; i < 2; i++) {
       const sd = i ? -1 : 1, a = ph + (i ? Math.PI : 0), cyc = ((a / (Math.PI * 2)) % 1 + 1) % 1, st = lerp(.58, .38, run); let along, lift = 0, tip = 0;
       if (cyc < st) { along = .5 - cyc / st; tip = along < -.28 ? (-.28 - along) * 2.4 : along > .38 ? -(along - .38) * 2 : 0; } else { const t = (cyc - st) / (1 - st); along = -.5 + ease(t); lift = Math.sin(t * Math.PI) * lerp(.11, .26, run); tip = lerp(.7, -.25, t) * (.6 + run * .8); }
       const reach = stride * st * amp; let fx = sd * (.115 + .035 * stance), fz = sd * .1 * stance * (rg || wn !== 'fists' ? 1 : .8) - .015, fy = J.an[1] + lift * amp; fx += s.dirX * along * reach; fz += s.dirZ * along * reach; fz += lu * (i ? -.16 : .3) + wb * (i ? -.1 : .02); fy += i ? 0 : Math.sin(Math.min(1, lu) * Math.PI) * .07; if (Math.abs(bp) > .12) fz += bp * (sd * bp > 0 ? .55 : .1); if (Math.abs(bR) > .1) fx -= bR * .4;
+      if (u.kneel) { const kn = clamp(cur[9] / .4, 0, 1); fz = lerp(fz, -.36, kn); fy = lerp(fy, .11, kn); fx = lerp(fx, sd * .12, kn); tip = lerp(tip, 1.15, kn); }
       if (i && cur[12] > .01) { fz = lerp(fz, .82, cur[12]); fy = lerp(fy, .85, cur[12]); fx = lerp(fx, -.03, cur[12]); tip = -.9 * cur[12]; }
       const T0 = F[B.thL + i * 3], S0 = F[B.shL + i * 3], Ft = F[B.ftL + i * 3], hip = P.at(t1, [sd * J.hip[0], J.hip[1] - J.pelvis[1], 0]); // P.p is world by now
       const foot = t2; root.at(foot, [fx, fy, fz]);
       { const g = S.nav.h(foot.x, foot.z) - u.y; foot.y += clamp(g, -.3, .3); }
       pole.copy(root.z).addScaledVector(root.x, sd * .22); if (cur[9] > .1) pole.addScaledVector(root.x, sd * .2);
-      this.ik(T0, S0, hip, foot, LTH, LSH, pole, 1); Ft.p.copy(foot); _q.setFromEuler(_e.set(tip * amp + (i ? -.9 * cur[12] : 0) * .5, u.yaw + sd * .22 * stance, 0, 'YXZ')); Ft.quat(_q);
+      this.ik(T0, S0, hip, foot, LTH, LSH, pole, 1); Ft.p.copy(foot); _q.setFromEuler(_e.set(tip * (u.kneel ? 1 : amp) + (i ? -.9 * cur[12] : 0) * .5, u.yaw + sd * .22 * stance, 0, 'YXZ')); Ft.quat(_q);
     }
     /* right arm and weapon */
     const shR = C.at(t1, [-J.sh[0], J.sh[1] - J.chest[1], J.sh[2]]).clone(), shL = C.at(t1, [J.sh[0], J.sh[1] - J.chest[1], J.sh[2]]).clone();
@@ -279,8 +302,10 @@ export class Army {
     const Sh = F[B.itL], two = !rg && w.two && !['throw', 'cry', 'use'].includes(k), hL = v(); pole.copy(root.x).multiplyScalar(.75).addScaledVector(root.y, -1).addScaledVector(root.z, -.3); let gripDir = dir;
     if (rg && u.sec === 'bow') { aimF.at(hL, [lerp(.12, .06, k === 'draw' ? 1 : 0), k === 'draw' ? .3 : .1, k === 'draw' ? .56 : .4]); const up = v().copy(aimF.y).addScaledVector(aimF.x, -.18).normalize(); gripDir = up; Sh.yz(up, aimF.z); Sh.p.copy(hL); pole.copy(root.x).addScaledVector(root.y, -.5); }
     else if (rg) { hL.copy(hR).addScaledVector(dir, .3).addScaledVector(aimF.y, -.02); if (u.rel > .3) hL.addScaledVector(dir, .16 * Math.sin(u.rel * 6)); I.yz(dir, aimF.y); }
+    else if (u.rest && !act) { aimF.at(hL, [.25, -.3, .08]); gripDir = v().copy(aimF.z); }
     else if (two) hL.copy(hR).addScaledVector(dir, wn === 'spear' ? .62 : -.16);
     else if (S.usesShield(u)) { const bl = cur[8]; aimF.at(hL, [lerp(.24, .08, bl), lerp(-.04, .17, bl), lerp(.26, .4, bl)]); if (run && !u.block) hL.y -= .05 * run; const nr = v().copy(aimF.z).addScaledVector(aimF.x, lerp(.75, .05, bl)).normalize(), up = v().copy(root.y).addScaledVector(root.x, lerp(.12, -.02, bl)); Sh.yz(up, nr); Sh.p.copy(hL).addScaledVector(Sh.z, .055).addScaledVector(Sh.y, -.03).addScaledVector(Sh.x, .06); gripDir = v().copy(Sh.x).multiplyScalar(-1).addScaledVector(Sh.y, .4).normalize(); pole.copy(root.x).multiplyScalar(1).addScaledVector(root.y, -.8); }
+    else if (u.bound) { aimF.at(hL, [cur[0] + .07, cur[1], cur[2]]); gripDir = dir; }
     else if (wn === 'fists') { const o = k === 'atk' ? act.n === 1 : 0, e = o ? jab(act) : 0, h = jabHand(e); if (run && !act) h[2] = .12 - Math.sin(ph) * .18; aimF.at(hL, h); if (run && !act) hL.y -= .24 * run; gripDir = v().copy(aimF.y).addScaledVector(aimF.x, -.3); }
     else { aimF.at(hL, [.27, -.18 + (k === 'cry' ? .1 : 0), .16 - Math.sin(ph) * .2 * amp * run]); gripDir = v().copy(aimF.z).addScaledVector(aimF.y, .5); }
     if (s.gb && !rg) { const b = clamp(s.gb, -.05, .2); hL.addScaledVector(aimF.z, -b); if (S.usesShield(u)) { Sh.p.addScaledVector(aimF.z, -b); t3.copy(Sh.y).addScaledVector(Sh.z, b * 1.6); t4.copy(Sh.z).addScaledVector(Sh.y, -b * 1.6); Sh.yz(t3, t4); } }

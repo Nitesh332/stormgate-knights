@@ -10,12 +10,12 @@ export const WEAPONS = {
   sword: { n: 'One-handed sword', d: 'Fast cuts. Pairs with a shield.', dmg: 31, reach: 1.8, cut: .19, wind: .23, rec: .2, spd: 1.04 },
   mace: { n: 'Flanged mace', d: 'Hold to knock down foes struck from behind.', dmg: 38, reach: 1.6, cut: .21, wind: .29, rec: .24, spd: 1.02 },
   fists: { n: 'Fists', d: 'You move much faster.', dmg: 15, reach: 1.08, cut: .14, wind: .12, rec: .13, spd: 1.2 },
-  spear: { n: 'Long spear', d: 'Keeps enemies at a distance.', dmg: 37, reach: 2.75, cut: .18, wind: .27, rec: .23, two: 1, spd: .98, cost: 3000 }
+  spear: { n: 'Long spear', d: 'Keeps enemies at a distance.', dmg: 37, reach: 2.75, cut: .18, wind: .27, rec: .23, two: 1, spd: .98 }
 };
 export const SECOND = {
   bow: { n: 'Longbow', d: 'Quick to draw, best up close.', dmg: 46, v: 58, draw: .7, rel: .45, mine: [.18, .1], ammo: 20 },
   crossbow: { n: 'Crossbow', d: 'Hits hard at long range, slow to reload.', dmg: 82, v: 86, draw: .25, rel: 2.1, mine: [.08, .55], ammo: 12 },
-  shield: { n: 'Heater shield', d: 'Stops arrows and covers you from the sides.', cost: 2000 }
+  shield: { n: 'Heater shield', d: 'Stops arrows and covers you from the sides.' }
 };
 export const GADGETS = {
   apothecary: { n: 'Apothecary', d: 'Heals every ally nearby.', c: 2 }, banner: { n: 'Banner', d: 'Planted: allies nearby heal slowly.', c: 1 },
@@ -48,13 +48,13 @@ export function createBattle(opt = {}) {
     return { prim, sec, thr: rnd() < .25 ? 'knives' : null, gad: rnd() < .12 ? ['apothecary'] : [] };
   }
   function mk(team, i) {
-    const u = { id: S.units.length, team, ai: true, x: 0, y: 0, z: 0, vx: 0, vz: 0, kx: 0, kz: 0, yaw: 0, pitch: 0, hp: 100, dead: true, deadT: 99, resp: 0, act: null, combo: 0, comboT: 0, block: false, blkT: 0, crouch: false, burn: 0, burnBy: null, inv: 0, r: .38, spd: 0, helm: rnd() * 4 | 0, skin: rnd(), hurtT: 0, cry: 0, kickT: 0, buff: 0, kills: 0, deaths: 0, score: 0, rel: 0, draw: 0, runN: false, tgt: null, thT: rnd() * .2, obj: -1, objT: 0, side: rnd() < .5 ? -1 : 1, atkCd: 0, skill: clamp(skill + R(-.2, .2), .05, .95), role: i % 4 === 3 ? 'guard' : 'attack', wantYaw: 0, mvx: 0, mvz: 0, wantRun: false, wantBlock: false, disarmed: false, stuck: 0 };
+    const u = { id: S.units.length, team, ai: true, x: 0, y: 0, z: 0, vx: 0, vz: 0, kx: 0, kz: 0, yaw: 0, pitch: 0, hp: 100, dead: true, deadT: 99, resp: 0, act: null, combo: 0, comboT: 0, block: false, blkT: 0, crouch: false, burn: 0, burnBy: null, inv: 0, r: .38, spd: 0, helm: [0, 1, 2, 3, 3][rnd() * 5 | 0], log: { fled: 0, post: 0, cruel: 0 }, flee: 0, shaken: false, skin: rnd(), hurtT: 0, cry: 0, kickT: 0, buff: 0, kills: 0, deaths: 0, score: 0, rel: 0, draw: 0, runN: false, tgt: null, thT: rnd() * .2, obj: -1, objT: 0, side: rnd() < .5 ? -1 : 1, atkCd: 0, skill: clamp(skill + R(-.2, .2), .05, .95), role: i % 4 === 3 ? 'guard' : 'attack', wantYaw: 0, mvx: 0, mvz: 0, wantRun: false, wantBlock: false, disarmed: false, stuck: 0 };
     kitFor(u, aiKit()); S.units.push(u); return u;
   }
   function place(u, at) {
     let x = at.x, z = at.z; for (let k = 0; k < 40; k++) { const a = R(0, TAU), d = R(1, at.r || 10); x = at.x + Math.cos(a) * d * 1.4; z = at.z + Math.sin(a) * d * .7; if (!nav.blocked(x, z)) break; }
     if (nav.blocked(x, z)) { x = at.x; z = at.z; }
-    Object.assign(u, { x, z, y: nav.h(x, z), vx: 0, vz: 0, kx: 0, kz: 0, hp: 100, dead: false, act: null, block: false, burn: 0, inv: 1.5, tgt: null, obj: -1, objT: 0, slot: 1, rel: 0, draw: 0, disarmed: false, buff: 0, crouch: false, wantSlot: 0 });
+    Object.assign(u, { x, z, y: nav.h(x, z), vx: 0, vz: 0, kx: 0, kz: 0, hp: 100, dead: false, act: null, block: false, burn: 0, inv: 1.5, tgt: null, obj: -1, objT: 0, slot: 1, rel: 0, draw: 0, disarmed: false, buff: 0, crouch: false, wantSlot: 0, flee: 0, shaken: false });
     u.yaw = u.wantYaw = Math.atan2(-x * .2, (u.team ? -1 : 1) * 40); S.emit('spawn', { u });
   }
   const spawnOpts = t => [{ x: map.spawns[t].x, z: map.spawns[t].z, n: 'Camp', r: 10 }, ...S.flags.filter(f => f.own === t).map(f => ({ x: f.x, z: f.z, n: f.n, r: 7, hot: f.cnt[1 - t] > 0 }))];
@@ -80,10 +80,10 @@ export function createBattle(opt = {}) {
   /* A killing cut from a sword can take off what it meets. One bit each: head 1, left arm 2, right arm 4, left leg 8, right leg 16 */
   function severs(u, by, src, c) {
     if (S.mild || src !== 'blade' || !c || c.stab || !by || by.disarmed || !['sword', 'longsword'].includes(by.prim)) return 0; const h = (u.id * 7.31 + u.deaths * 13.7 + (u.hitN || 0) * 3.17) % 1, head = c.part === 'head' || c.part === 'body' && c.y > u.y + 1.38 && !(u.act?.k === 'down');
-    if (h > (by.ai ? .65 : 1)) return 0; if (head) return 1; const l = hyp(c.vx, c.vz) || 1, cs = Math.cos(u.yaw), sn = Math.sin(u.yaw), left = (c.x - u.x - c.vx / l * .15) * cs - (c.z - u.z - c.vz / l * .15) * sn > 0; return c.part === 'leg' ? left ? 8 : 16 : left ? 2 : 4; }
+    if (!c.sure && h > (by.ai ? .65 : 1)) return 0; if (head) return 1; const l = hyp(c.vx, c.vz) || 1, cs = Math.cos(u.yaw), sn = Math.sin(u.yaw), left = (c.x - u.x - c.vx / l * .15) * cs - (c.z - u.z - c.vz / l * .15) * sn > 0; return c.part === 'leg' ? left ? 8 : 16 : left ? 2 : 4; }
   function kill(u, by, ang, cut = 0) {
-    u.dead = true; u.deadT = 0; u.act = null; u.block = false; u.deathA = adiff(ang, u.yaw); u.deaths++; u.resp = u.ai ? R(5, 9) : 5; S.tickets[u.team] = Math.max(0, S.tickets[u.team] - 1);
-    if (by && by.team !== u.team) { by.kills++; by.score += 100; }
+    const helpless = u.act?.k === 'down' || u.act?.k === 'stun' && u.act.t > 0 || u.flee > 0; u.dead = true; u.deadT = 0; u.act = null; u.flee = 0; u.block = false; u.deathA = adiff(ang, u.yaw); u.deaths++; u.resp = u.ai ? R(5, 9) : 5; S.tickets[u.team] = Math.max(0, S.tickets[u.team] - 1);
+    if (by && by.team !== u.team) { if (helpless) by.log.cruel++; by.kills++; by.score += 100; }
     u.body = { prim: false, sec: false, cut }; const lay = (w, s, part) => S.items.push({ k: 'weapon', w, x: u.x + Math.cos(u.yaw) * s, z: u.z - Math.sin(u.yaw) * s, y: u.y, t: 70, body: u.body, part, ammo: Math.max(6, u.ammo) }); // what he carried can be taken from him
     if (!u.disarmed && u.prim !== 'fists') lay(u.prim, -.5, 'prim'); lay(u.sec, .5, 'sec');
     S.emit('die', { u, by });
@@ -256,7 +256,10 @@ export function createBattle(opt = {}) {
     u.thT -= dt; u.objT -= dt; u.atkCd -= dt; u.lead = Math.max(0, (u.lead || 0) - dt);
     if (u.thT <= 0) { u.thT = .14 + rnd() * .08; think(u); }
     const t = u.tgt && !u.tgt.dead ? u.tgt : null; let mx = 0, mz = 0, run = false; u.hold = false;
-    if (t && u.slot === 2 && ranged(u)) {
+    // a badly hurt man may lose his nerve, once in a life
+    if (t && !u.shaken && u.hp < 30 && u.d < 6) { u.shaken = true; if ((u.id * .618 + u.deaths * .37) % 1 < .4) u.flee = 4 + (u.id % 5); }
+    if (u.flee > 0) { u.flee -= dt; u.log.fled += dt; const D = baseD[u.team]; nav.flow(D, u.x, u.z, out); mx = out.x; mz = out.z; u.wantYaw = Math.atan2(mx, mz); run = true; u.wantBlock = false; }
+    else if (t && u.slot === 2 && ranged(u)) {
       if (!u.act && u.rel <= 0 && u.canShoot) A.attack(u); if (u.act?.k === 'draw') aim(u, t, SECOND[u.sec].v); else u.wantYaw = Math.atan2(t.x - u.x, t.z - u.z);
       if (u.d > 34) { mx = Math.sin(u.wantYaw) * .7; mz = Math.cos(u.wantYaw) * .7; }
     } else if (t && u.los && (u.d < 12 || !S.flags[u.obj] || u.d < 5)) {
@@ -327,7 +330,7 @@ export function createBattle(opt = {}) {
     if (!S.over) {
       const own = [0, 0];
       for (const f of S.flags) {
-        f.cnt[0] = f.cnt[1] = 0; around(f.x, f.z, FLAG_R, u => { f.cnt[u.team]++; }); const d = clamp(f.cnt[1] - f.cnt[0], -4, 4), was = f.own; f.p = clamp(f.p + d * dt / 14, -1, 1);
+        f.cnt[0] = f.cnt[1] = 0; around(f.x, f.z, FLAG_R, u => { f.cnt[u.team]++; u.log.post += dt; }); const d = clamp(f.cnt[1] - f.cnt[0], -4, 4), was = f.own; f.p = clamp(f.p + d * dt / 14, -1, 1);
         if (f.own === 0 && f.p >= 0 || f.own === 1 && f.p <= 0) { f.own = -1; S.emit('lost', { f, team: was }); } if (f.own < 0 && Math.abs(f.p) >= 1) { f.own = f.p > 0 ? 1 : 0; around(f.x, f.z, FLAG_R, u => { if (u.team === f.own) u.score += 200; }); S.emit('taken', { f, team: f.own }); }
         if (f.own >= 0) own[f.own]++;
       }
