@@ -21,4 +21,10 @@
 <div class="scr" id="set" hidden><h2>Settings</h2><div class="opt"><h3>Graphics</h3><div id="oQ" class="row"></div></div><div class="opt"><h3>Look speed</h3><input type="range" id="sens" min="0.3" max="2.5" step="0.1" aria-label="Look speed"></div><div class="opt"><h3>Sound</h3><div id="oSnd" class="row"></div></div><div class="opt"><h3>Blood</h3><div id="oBl" class="row"></div></div><button class="btn main" id="setBack">Back</button></div>
 <div class="scr" id="pause" hidden><h2>Paused</h2><button class="btn main" id="resume">Resume</button><button class="btn" id="pHelp">Controls</button><button class="btn" id="pSet">Settings</button><button class="btn" id="quit">Leave battle</button></div>
 <div class="scr" id="end" hidden><h2 id="endT"></h2><p id="endP"></p><table id="endS"></table><button class="btn main" id="again">Fight again</button><button class="btn" id="home">Title screen</button></div>
-<script type="module" src="js/main.js"></script></body></html>
+<script>
+// if the game itself cannot be fetched, start over by itself, three times at most
+(() => { const K = 'wk3_again', note = t => { document.getElementById('ldT').textContent = t; }, n = () => { try { return +sessionStorage.getItem(K) || 0; } catch { return 9; } }; let going = false;
+  window.startOver = () => { if (going) return; const k = n(); if (k >= 3 || location.protocol === 'file:') return note(location.protocol === 'file:' ? 'Open this through the local server: run npm start.' : 'The battlefield could not load. Check your internet, then reload the page.'); going = true; note('Slow internet. Starting again'); try { sessionStorage.setItem(K, k + 1); } catch {} setTimeout(() => location.reload(), 2500); };
+  const dog = setTimeout(window.startOver, 45000); window.scriptsIn = () => clearTimeout(dog); window.gameIn = () => { try { sessionStorage.removeItem(K); } catch {} }; })();
+</script>
+<script type="module" src="js/main.js" onerror="startOver()"></script></body></html>

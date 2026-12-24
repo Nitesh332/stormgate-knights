@@ -3,16 +3,20 @@ import * as T from 'three';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from '../vendor/addons/loaders/HDRLoader.js';
 import { mergeGeometries } from '../vendor/addons/utils/BufferGeometryUtils.js';
-import { rng } from './maps.js';
+import { rng } from './maps.js'; import { get } from './net.js';
 
 export const TEX = ['leafy_grass', 'brown_mud_leaves_01', 'castle_brick_07', 'medieval_blocks_02', 'cobblestone_floor_08', 'thatch_roof_angled', 'weathered_planks', 'medieval_wood', 'bark_brown_02', 'metal_plate_02', 'brown_leather', 'rough_linen', 'rock_face_03', 'grass_path_2'];
 const MODELS = ['rock_moss_set_01', 'fern_02', 'wine_barrel_01', 'wooden_crate_01', 'large_castle_door'];
 
-export async function loadAssets(renderer, onProgress) {
+export async function loadAssets(renderer, onProgress, onRetry) {
   const base = new URL('../assets/', import.meta.url).href, tl = new T.TextureLoader(), A = { t: {}, m: {} }, aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy()); let n = 0; const total = TEX.length * 3 + MODELS.length + 1, tick = x => (onProgress(++n / total), x);
-  const tex = async (name, s) => { const t = await tl.loadAsync(`${base}tex/${name}_${s}.jpg`); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = aniso; if (s === 'd') t.colorSpace = T.SRGBColorSpace; A.t[name] = A.t[name] || {}; A.t[name][s] = t; tick(); };
-  const model = async name => { const g = await new GLTFLoader().loadAsync(`${base}models/${name}/${name}.gltf`); g.scene.updateMatrixWorld(true); const L = []; g.scene.traverse(o => { if (o.isMesh) { const q = o.geometry.clone(); for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(k)) q.deleteAttribute(k); L.push({ g: q, mat: o.material, mx: o.matrixWorld.clone() }); } }); A.m[name] = L; tick(); };
-  const jobs = []; for (const x of TEX) for (const s of 'dnr') jobs.push(tex(x, s)); for (const x of MODELS) jobs.push(model(x)); jobs.push(new HDRLoader().loadAsync(base + 'sky.hdr').then(t => { A.sky = t; tick(); })); await Promise.all(jobs);
+  // a file as an address on this computer, so three.js reads it without the network
+  const local = async url => URL.createObjectURL(await get(url, { onRetry })), free = u => { if (u.startsWith('blob:')) URL.revokeObjectURL(u); };
+  // one picture that never arrives must not stop the game: a plain colour stands in for it
+  const plain = c => { const [e, g] = canvas(4); g.fillStyle = c; g.fillRect(0, 0, 4, 4); return e.toDataURL(); }, kind = u => /_(n|nor_gl_1k)\.\w+$/.test(u) ? '#8080ff' : /_(r|rough_1k)\.\w+$/.test(u) ? '#d9d9d9' : /_arm_1k\.\w+$/.test(u) ? '#ffd900' : '#6f675a', picture = async url => { try { return await local(url); } catch (e) { console.warn('Missing picture', url, e.message); return plain(kind(url)); } };
+  const tex = async (name, s) => { const u = await picture(`${base}tex/${name}_${s}.jpg`), t = await tl.loadAsync(u); free(u); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = aniso; if (s === 'd') t.colorSpace = T.SRGBColorSpace; A.t[name] = A.t[name] || {}; A.t[name][s] = t; tick(); };
+  const model = async name => { const dir = `${base}models/${name}/`, main = `${dir}${name}.gltf`, file = await get(main, { onRetry }), js = JSON.parse(await file.text()), have = new Map([[main, URL.createObjectURL(file)]]), put = async (list, f) => { await Promise.all((list || []).filter(x => x.uri && !x.uri.startsWith('data:')).map(async x => { have.set(dir + x.uri, await f(dir + x.uri)); })); }; await Promise.all([put(js.buffers, local), put(js.images, picture)]); const mgr = new T.LoadingManager(); mgr.setURLModifier(u => have.get(u) || u); const g = await new GLTFLoader(mgr).loadAsync(main); for (const u of have.values()) free(u); g.scene.updateMatrixWorld(true); const L = []; g.scene.traverse(o => { if (o.isMesh) { const q = o.geometry.clone(); for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(k)) q.deleteAttribute(k); L.push({ g: q, mat: o.material, mx: o.matrixWorld.clone() }); } }); A.m[name] = L; tick(); };
+  const jobs = []; for (const x of TEX) for (const s of 'dnr') jobs.push(tex(x, s)); for (const x of MODELS) jobs.push(model(x)); jobs.push(local(base + 'sky.hdr').then(async u => { A.sky = await new HDRLoader().loadAsync(u); free(u); tick(); })); await Promise.all(jobs);
   /* the sun's place in the sky photo, so that light and shadows agree with it. Peaks are clamped: the sun lamp supplies that energy. */
   const { data, width: W, height: H } = A.sky.image, half = A.sky.type === T.HalfFloatType, toF = half ? T.DataUtils.fromHalfFloat : x => x, cap = half ? T.DataUtils.toHalfFloat(14) : 14; let best = 0, bi = 0; for (let i = 0; i < data.length; i += 4) { const l = toF(data[i + 1]); if (l > best) { best = l; bi = i / 4; } if (l > 14) for (let k = 0; k < 3; k++) if (toF(data[i + k]) > 14) data[i + k] = cap; }
   A.sunU = (bi % W) / W; A.sunEl = (.5 - Math.floor(bi / W) / H) * Math.PI; A.sky.mapping = T.EquirectangularReflectionMapping; A.sky.needsUpdate = true; const pm = new T.PMREMGenerator(renderer); A.env = pm.fromEquirectangular(A.sky).texture; pm.dispose();
