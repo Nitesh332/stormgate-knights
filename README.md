@@ -1,6 +1,6 @@
 # Stormgate Knights
 
-A single-player 3D medieval battle: Island against Coast, up to 200 warriors, three battlefields. Take the flags and hold them.
+A single-player 3D medieval battle: Island against Coast, up to 200 warriors, three battlefields. Take every flag, or be the last side standing. Fallen soldiers stay dead; only the player returns.
 
 **Play it now: https://stormgate-knights.vercel.app**
 

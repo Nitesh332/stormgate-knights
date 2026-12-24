@@ -32,7 +32,10 @@ export function createBattle(opt = {}) {
   const R = (a, b) => a + rnd() * (b - a), pick = a => a[rnd() * a.length | 0];
   const map = MAPS[opt.map || 'castle'](), nav = buildNav(map), per = opt.per || 30, skill = opt.skill ?? .5;
   const S = { map, nav, units: [], shots: [], items: [], fires: [], tickets: [0, 0], maxT: 0, time: 0, over: null, player: null, emit: opt.emit || (() => {}), inp: { mx: 0, mz: 0, yaw: 0, pitch: 0, run: false, crouch: false, jump: 0, atk: false, block: false }, per };
-  S.maxT = opt.tickets || Math.round(per * 9); S.tickets = [S.maxT, S.maxT];
+  /* In a battle with a player the fallen stay dead and only the player returns: each side's number is its men still standing.
+     Without a player (the title screen), or with opt.tickets, a side has a stock of lives and its men come back. */
+  const once = S.once = opt.team != null && !opt.tickets;
+  S.maxT = once ? per : opt.tickets || Math.round(per * 9); S.tickets = [S.maxT, S.maxT];
   S.flags = map.flags.map((f, i) => { const D = nav.field(f.x, f.z); return { ...f, i, y: nav.h(f.x, f.z), own: -1, p: 0, D, cnt: [0, 0] }; }); // p: -1 Island .. +1 Coast
   const baseD = map.spawns.map(s => nav.field(s.x, s.z));
   const out = { x: 0, z: 0 };
@@ -83,7 +86,7 @@ export function createBattle(opt = {}) {
     if (S.mild || src !== 'blade' || !c || c.stab || !by || by.disarmed || !['sword', 'longsword'].includes(by.prim)) return 0; const h = (u.id * 7.31 + u.deaths * 13.7 + (u.hitN || 0) * 3.17) % 1, head = c.part === 'head' || c.part === 'body' && c.y > u.y + 1.38 && !(u.act?.k === 'down');
     if (!c.sure && h > (by.ai ? .65 : 1)) return 0; if (head) return 1; const l = hyp(c.vx, c.vz) || 1, cs = Math.cos(u.yaw), sn = Math.sin(u.yaw), left = (c.x - u.x - c.vx / l * .15) * cs - (c.z - u.z - c.vz / l * .15) * sn > 0; return c.part === 'leg' ? left ? 8 : 16 : left ? 2 : 4; }
   function kill(u, by, ang, cut = 0) {
-    const helpless = u.act?.k === 'down' || u.act?.k === 'stun' && u.act.t > 0 || u.flee > 0; u.dead = true; u.deadT = 0; u.act = null; u.flee = 0; u.block = false; u.deathA = adiff(ang, u.yaw); u.deaths++; u.resp = u.ai ? R(5, 9) : 5; S.tickets[u.team] = Math.max(0, S.tickets[u.team] - 1);
+    const helpless = u.act?.k === 'down' || u.act?.k === 'stun' && u.act.t > 0 || u.flee > 0; u.dead = true; u.deadT = 0; u.act = null; u.flee = 0; u.block = false; u.deathA = adiff(ang, u.yaw); u.deaths++; u.resp = u.ai ? R(5, 9) : 5; S.tickets[u.team] = once ? S.units.reduce((n, e) => n + (e.team === u.team && !e.dead), 0) : Math.max(0, S.tickets[u.team] - 1);
     if (by && by.team !== u.team) { if (helpless) by.log.cruel++; by.kills++; by.score += 100; }
     u.body = { prim: false, sec: false, cut }; const lay = (w, s, part) => S.items.push({ k: 'weapon', w, x: u.x + Math.cos(u.yaw) * s, z: u.z - Math.sin(u.yaw) * s, y: u.y, t: 70, body: u.body, part, ammo: Math.max(6, u.ammo) }); // what he carried can be taken from him
     if (!u.disarmed && u.prim !== 'fists') lay(u.prim, -.5, 'prim'); lay(u.sec, .5, 'sec');
@@ -253,6 +256,13 @@ export function createBattle(opt = {}) {
     else if (usesShield(u) && t && ranged(t) && u.d < 30) u.wantBlock = true;
   }
   function aim(u, t, v, up = 0) { const d = Math.max(.1, hyp(t.x - u.x, t.z - u.z)), T = d / v, e = (1.15 - u.skill) * .035; const tx = t.x + t.vx * T * .9, tz = t.z + t.vz * T * .9; u.wantYaw = Math.atan2(tx - u.x, tz - u.z) + R(-e, e); const dy = t.y + 1.15 - (u.y + 1.5) + .5 * G9 * T * T - up * T; u.pitch = Math.atan2(dy, d) + R(-e, e) * .6; }
+  /* When a side is down to its last men, both leave their flags and seek each other, so a battle always ends. One path field at a time. */
+  const hunt = [null, null]; let huntT = 0, huntSide = 0;
+  function seek(dt) {
+    if (!once || S.over || Math.min(...S.tickets) > Math.max(3, S.maxT * .2) || (huntT -= dt) > 0) return; huntT = .8; const t = huntSide = 1 - huntSide; let best = null, bd = 1e9;
+    for (const a of S.units) if (a.team === t && !a.dead) for (const e of S.units) if (e.team !== t && !e.dead) { const d = hyp(a.x - e.x, a.z - e.z); if (d < bd) { bd = d; best = e; } }
+    if (best) hunt[t] = nav.field(best.x, best.z);
+  }
   function stepAI(u, dt) {
     u.thT -= dt; u.objT -= dt; u.atkCd -= dt; u.lead = Math.max(0, (u.lead || 0) - dt);
     if (u.thT <= 0) { u.thT = .14 + rnd() * .08; think(u); }
@@ -271,8 +281,11 @@ export function createBattle(opt = {}) {
       if (!u.act && u.atkCd <= 0 && u.d < w.reach + .15 && !u.block && Math.abs(adiff(g, u.yaw)) < .5) { if (A.attack(u)) { u.heavyAI = rnd() < .16; u.atkCd = w.wind * .8 + w.cut + w.rec + (rnd() < .35 + u.skill * .25 ? .05 : R(.45, 1.5) * (1.4 - u.skill * .7)); } }
       u.hold = u.heavyAI && u.act?.k === 'atk' && u.act.charge < .5;
     } else {
-      const f = S.flags[u.obj], p = S.player;
+      const f = S.flags[u.obj], p = S.player, H = hunt[u.team];
       if (u.lead > 0 && p && !p.dead && hyp(p.x - u.x, p.z - u.z) > 4 && nav.clear(u.x, u.z, p.x, p.z)) { const g = Math.atan2(p.x - u.x, p.z - u.z); mx = Math.sin(g); mz = Math.cos(g); run = true; u.wantYaw = g; }
+      else if (H) { nav.flow(H, u.x, u.z, out); mx = out.x; mz = out.z; u.wantYaw = Math.atan2(mx, mz); run = true;
+        if (u.spd < .3) { u.stuck += dt; if (u.stuck > .7) { u.jink = .6; u.jinkA = R(0, TAU); u.stuck = 0; } } else u.stuck = 0;
+        if (u.jink > 0) { u.jink -= dt; mx = Math.sin(u.jinkA); mz = Math.cos(u.jinkA); } }
       else if (f) { const d = hyp(f.x - u.x, f.z - u.z), hold = 2.5 + (u.id % 5) * 1.2;
         if (d > hold) { nav.flow(f.D, u.x, u.z, out); mx = out.x; mz = out.z; u.wantYaw = Math.atan2(mx, mz); run = true; }
         else { u.wantYaw += Math.sin(S.time * .4 + u.id) * dt * .6; if (f.own === u.team && Math.abs(f.p) > .99 && u.role === 'attack') u.objT = Math.min(u.objT, 1); }
@@ -299,7 +312,7 @@ export function createBattle(opt = {}) {
     S.time += dt; regrid();
     for (const u of S.units) u.mobbed = 0; for (const u of S.units) if (!u.dead && u.tgt) u.tgt.mobbed++;
     for (const u of S.units) {
-      if (u.dead) { u.deadT += dt; u.resp -= dt; if (u.ai && u.resp <= 0 && !S.over && S.tickets[u.team] > 0) respawnAI(u); continue; }
+      if (u.dead) { u.deadT += dt; u.resp -= dt; if (u.ai && (!once || u === S.player) && u.resp <= 0 && !S.over && S.tickets[u.team] > 0) respawnAI(u); continue; }
       u.inv -= dt; u.hurtT -= dt; u.kickT -= dt; u.comboT -= dt; u.rel -= dt; u.cry -= dt; u.buff -= dt; u.draw -= dt;
       if (u.burn > 0) { u.burn -= dt; hurt(u, 7 * dt, u.burnBy, u.yaw, 0, 'burn'); if (u.dead) continue; }
       if (!S.over || u.ai) u.ai ? stepAI(u, dt) : stepPlayer(u, dt); else { u.mvx = u.mvz = 0; u.block = false; }
@@ -328,6 +341,7 @@ export function createBattle(opt = {}) {
       if (it.k === 'banner') around(it.x, it.z, 9, e => { if (e.team === it.team) e.hp = Math.min(full(e), e.hp + 5 * dt); }); if (it.k === 'crate') around(it.x, it.z, 2, e => { if (e.ai && e.team === it.team) refill(e); }); }
     S.items = S.items.filter(i => !i.gone);
     for (const f of S.fires) { f.t -= dt; around(f.x, f.z, f.r, e => { if (e.team !== f.team && Math.abs(e.y - f.y) < 1.5) { e.burn = Math.max(e.burn, 1.5); e.burnBy = f.by; } }); for (const it of S.items) if (it.k === 'barrel' && !it.lit && hyp(it.x - f.x, it.z - f.z) < f.r) it.lit = .5; } S.fires = S.fires.filter(f => f.t > 0);
+    seek(dt);
     /* flags */
     if (!S.over) {
       const own = [0, 0];
@@ -336,7 +350,7 @@ export function createBattle(opt = {}) {
         if (f.own === 0 && f.p >= 0 || f.own === 1 && f.p <= 0) { f.own = -1; S.emit('lost', { f, team: was }); } if (f.own < 0 && Math.abs(f.p) >= 1) { f.own = f.p > 0 ? 1 : 0; around(f.x, f.z, FLAG_R, u => { if (u.team === f.own) u.score += 200; }); S.emit('taken', { f, team: f.own }); }
         if (f.own >= 0) own[f.own]++;
       }
-      S.own = own; const lead = own[0] - own[1]; if (lead) S.tickets[lead > 0 ? 1 : 0] = Math.max(0, S.tickets[lead > 0 ? 1 : 0] - Math.abs(lead) * dt * .16);
+      S.own = own; const lead = own[0] - own[1]; if (once) S.tickets = [0, 1].map(t => S.units.reduce((n, u) => n + (u.team === t && !u.dead), 0)); else if (lead) S.tickets[lead > 0 ? 1 : 0] = Math.max(0, S.tickets[lead > 0 ? 1 : 0] - Math.abs(lead) * dt * .16);
       let win = S.tickets[0] <= 0 ? 1 : S.tickets[1] <= 0 ? 0 : null; for (const t of [0, 1]) if (own[t] === S.flags.length) win = t; if (win != null) { S.over = { win, all: own[win] === S.flags.length }; S.emit('over', S.over); }
     }
   };
