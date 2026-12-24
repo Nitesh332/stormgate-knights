@@ -1,9 +1,19 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Stormgate Knights</title><link rel="stylesheet" href="style.css">
-<script type="importmap">{"imports":{"three":"./vendor/three-188.min.js"}}</script>
-<link rel="modulepreload" href="vendor/three-188.min.js"><link rel="modulepreload" href="js/main.js"><link rel="modulepreload" href="js/sim.js"><link rel="modulepreload" href="js/maps.js"><link rel="modulepreload" href="js/assets.js"><link rel="modulepreload" href="js/touch.js"><link rel="modulepreload" href="js/court.js"><link rel="modulepreload" href="js/world.js"><link rel="modulepreload" href="js/knight.js"><link rel="modulepreload" href="js/fx.js"><link rel="modulepreload" href="js/render.js"><link rel="modulepreload" href="js/audio.js"><link rel="modulepreload" href="js/net.js"><link rel="modulepreload" href="js/names.js"><link rel="modulepreload" href="js/lite.js"><link rel="modulepreload" href="js/swing.js"><link rel="modulepreload" href="js/ragdoll.js"><link rel="modulepreload" href="js/adapt.js"><link rel="modulepreload" href="vendor/addons/loaders/GLTFLoader.js"><link rel="modulepreload" href="vendor/addons/loaders/HDRLoader.js"><link rel="modulepreload" href="vendor/addons/utils/BufferGeometryUtils.js"><link rel="modulepreload" href="vendor/addons/utils/SkeletonUtils.js"><link rel="modulepreload" href="vendor/addons/postprocessing/UnrealBloomPass.js"><link rel="modulepreload" href="vendor/addons/postprocessing/Pass.js"><link rel="modulepreload" href="vendor/addons/shaders/CopyShader.js"><link rel="modulepreload" href="vendor/addons/shaders/LuminosityHighPassShader.js"></head>
+<title>Stormgate Knights</title>
+<script>
+// Fetches every script itself, so that one silent connection cannot freeze the start: when nothing has moved for a while, all open files are asked for again over another connection. Then the scripts are joined through an import map.
+window.bootFiles = ["js/main.js", "js/sim.js", "js/maps.js", "js/assets.js", "js/touch.js", "js/court.js", "js/world.js", "js/knight.js", "js/fx.js", "js/render.js", "js/audio.js", "js/net.js", "js/names.js", "js/lite.js", "js/swing.js", "js/ragdoll.js", "js/adapt.js", "vendor/three-188.min.js", "vendor/addons/loaders/GLTFLoader.js", "vendor/addons/loaders/HDRLoader.js", "vendor/addons/utils/BufferGeometryUtils.js", "vendor/addons/utils/SkeletonUtils.js", "vendor/addons/postprocessing/UnrealBloomPass.js", "vendor/addons/postprocessing/Pass.js", "vendor/addons/shaders/CopyShader.js", "vendor/addons/shaders/LuminosityHighPassShader.js"];
+(() => { const base = new URL('.', location.href).href, now = () => performance.now(), pause = ms => new Promise(r => setTimeout(r, ms)); const moved = [0, 0]; window.bootLine = 0;
+  const once = async (u, i) => { const l = window.bootLine, c = new AbortController(), began = now(), t = setInterval(() => { if (now() - Math.max(moved[l], began) > 2500 * (1 + i)) c.abort(); }, 200); try { const r = await fetch(u, { signal: c.signal, credentials: l ? 'omit' : 'same-origin', cache: u.startsWith('js/') ? 'no-cache' : 'default' }); if (!r.ok) throw new Error(r.status + ' ' + u); const p = [], d = r.body.getReader(); for (;;) { moved[l] = now(); const { done, value } = await d.read(); if (done) break; p.push(value); } return await new Blob(p).text(); } finally { clearInterval(t); } };
+  const text = async u => { for (let i = 0; ; i++) { const l = window.bootLine; try { return await once(u, i); } catch (e) { if (i > 5) throw e; if (l === window.bootLine) window.bootLine = 1 - l; await pause(250 * (i + 1)); } } };
+  const start = src => { const go = () => { const s = document.createElement('script'); s.type = 'module'; s.onerror = () => window.startOver(); if (src) s.src = src; else s.textContent = 'import "' + base + 'js/main.js";'; document.body.append(s); }; document.readyState === 'loading' ? addEventListener('DOMContentLoaded', go) : go(); };
+  const map = m => { const s = document.createElement('script'); s.type = 'importmap'; s.textContent = JSON.stringify({ imports: m }); document.head.append(s); };
+  if (location.protocol === 'file:') return; Promise.all(window.bootFiles.map(text)).then(all => { const m = {}; window.bootFiles.forEach((f, i) => { const at = base + f, code = all[i].replace(/(\bfrom\s*|\bimport\s*)(['"])(\.\.?\/[^'"]+)\2/g, (_, a, q, p) => a + q + new URL(p, at).href + q).replace(/import\.meta\.url/g, JSON.stringify(at)); m[at] = URL.createObjectURL(new Blob([code + '\n//# sourceURL=' + at], { type: 'text/javascript' })); }); m.three = m[base + 'vendor/three-188.min.js']; map(m); start(); }).catch(e => { console.error(e); map({ three: base + 'vendor/three-188.min.js' }); start('js/main.js'); }); })();
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
 <body>
 <canvas id="cv"></canvas><div id="shade"></div>
 <div id="hud" hidden>
@@ -29,4 +39,4 @@
   window.startOver = () => { if (going) return; const k = n(); if (k >= 3 || location.protocol === 'file:') return note(location.protocol === 'file:' ? 'Open this through the local server: run npm start.' : 'The battlefield could not load. Check your internet, then reload the page.'); going = true; note('Slow internet. Starting again'); try { sessionStorage.setItem(K, k + 1); } catch {} setTimeout(() => location.reload(), 2500); };
   const dog = setTimeout(window.startOver, 45000); window.scriptsIn = () => clearTimeout(dog); window.gameIn = () => { try { sessionStorage.removeItem(K); } catch {} }; })();
 </script>
-<script type="module" src="js/main.js" onerror="startOver()"></script></body></html>
+</body></html>
