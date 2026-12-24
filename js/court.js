@@ -31,3 +31,17 @@ export function judge(c, v) {
   if (c.guilty && v !== 'free') return { right, points: 100, say: v === 'death' ? 'He was guilty, but the law asks for prison, not death.' : 'He was guilty, but the law asks for death.' };
   return { right, points: 0, say: c.guilty ? 'He was guilty, and he walks away.' : v === 'death' ? 'He was innocent. The record cleared him.' : 'He was innocent, and now he sits in a cell.' };
 }
+/* After a defeat the player is the prisoner, and the enemy holds the court. What he did in the battle decides, together with his answer. */
+export const RANSOM = 500;
+export function kingCase(u, points) {
+  const r = record(u), n = r.cruel;
+  return { king: true, unit: u, own: false, guilty: n > 0, title: 'You are accused of killing men who could not fight back', law: 'If you killed nobody who was lying down, stunned or running away, say so and you go free. If you did, a lie means death and the truth means prison.',
+    record: [`Killed while down, stunned or running: ${n}`, `Enemies felled: ${r.kills}`, `You fell in battle: ${r.deaths} time${s(r.deaths)}`],
+    answers: [['deny', 'I am innocent', true], ['admit', 'I did it. Have mercy', true], ['ransom', `Pay ${RANSOM} war points`, points >= RANSOM]] };
+}
+/** What becomes of him: v is the verdict, cost the war points he pays */
+export function kingFate(c, answer) {
+  if (answer === 'ransom') return { v: 'free', cost: RANSOM, say: `They count your ${RANSOM} war points and cut the rope.` };
+  if (answer === 'admit') return { v: 'prison', cost: 0, say: c.guilty ? 'You told the truth, so they spare your life.' : 'You confessed to something you never did. The record would have cleared you.' };
+  return c.guilty ? { v: 'death', cost: 0, say: 'The record shows that you lied.' } : { v: 'free', cost: 0, say: 'The record shows that you fought with honour.' };
+}

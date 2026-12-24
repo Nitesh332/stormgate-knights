@@ -378,7 +378,7 @@ export class Army {
   corpse(row, inst, now) { const r = this.max + this.dead++ % 48, n = NB * 12; this.data.copyWithin(r * n, row * n, row * n + n); this.state[r] = { inst: inst.slice(), x: F0.x, t: now }; return r; }
   look(u, S) { // which variants this soldier shows
     const rg = S.ranged(u), th = u.act?.k === 'throw' && !u.act.done, wn = u.disarmed ? 'none' : u.prim; let R0 = rg ? (u.sec === 'crossbow' ? RIGHT.crossbow : u.act?.k === 'draw' && u.sec === 'bow' ? 7 : 0) : RIGHT[wn] || 0; if (th && u.act.what === 'knives') R0 = RIGHT.knife; if (u.act?.k === 'use') R0 = 0;
-    const L0 = S.usesShield(u) ? LEFT.shield : rg && u.sec === 'bow' ? LEFT.bow : 0, back = u.sec === 'shield' && !S.usesShield(u) ? 1 : u.sec === 'bow' && !rg ? 2 : 0; const tier = u.sec === 'shield' || u === S.player || u.prim === 'longsword' ? 1 : 0, hip = u.prim === 'sword' || u.prim === 'longsword' ? 1 : 0;
+    const L0 = S.usesShield(u) ? LEFT.shield : rg && u.sec === 'bow' ? LEFT.bow : 0, back = u.sec === 'shield' && !S.usesShield(u) ? 1 : u.sec === 'bow' && !rg ? 2 : 0; const tier = u.sec === 'shield' || u === S.player || u.king || u.prim === 'longsword' ? 1 : 0, hip = u.prim === 'sword' || u.prim === 'longsword' ? 1 : 0;
     const b = u.dead && u.body; if (b?.prim) R0 = 0; if (b?.sec) return [R0 + tier * 1000 + hip * 10000, u.helm];
     return [R0 + L0 * 10 + back * 100 + tier * 1000 + hip * 10000, u.helm]; }
   begin() { for (const l of this.lods) l.n = 0; }
@@ -394,7 +394,7 @@ mat4 kBone(float b){int r=int(iA.x+.5),c=int(b+.5)*3;vec4 a=texelFetch(tBones,iv
 bool kOut(float g){return g>.5&&((int(max(-iC.z,0.)+.5)>>(int(g+.5)-1))&1)==1;}
 mat4 kSkin(){float w=kOut(aCt.y)?step(.5001,aSk.z):aSk.z;return kBone(aSk.x)*(1.-w)+kBone(aSk.y)*w;}
 float dig(float v,float p){return mod(floor(v/p+.0001),10.);}
-bool kShow(){if(kOut(aCt.x))return false;float c=aVa.x,b=iA.y+.01;if(c<.5)return true;if(c<1.5)return abs(aVa.y-iA.z)<.1;if(c<2.5)return abs(aVa.y-dig(b,1.))<.1;if(c<3.5)return abs(aVa.y-dig(b,10.))<.1;if(c<4.5)return abs(aVa.y-dig(b,100.))<.1;if(c<5.5)return abs(aVa.y-dig(b,1000.))<.1;if(c<6.5)return abs(aVa.y-dig(b,10000.))<.1;return ((int(aVa.y+.5)>>int(floor(iA.w*.5+.1)))&1)==1;}
+bool kShow(){if(kOut(aCt.x))return false;float c=aVa.x,b=iA.y+.01;if(c<.5)return true;if(c<1.5)return abs(aVa.y-iA.z)<.1;if(c<2.5)return abs(aVa.y-dig(b,1.))<.1;if(c<3.5)return abs(aVa.y-dig(b,10.))<.1;if(c<4.5)return abs(aVa.y-dig(b,100.))<.1;if(c<5.5)return abs(aVa.y-dig(b,1000.))<.1;if(c<6.5)return abs(aVa.y-dig(b,10000.))<.1;if(iA.z>3.5&&aSk.x>1.5&&aSk.x<2.5)return false;return ((int(aVa.y+.5)>>int(floor(iA.w*.5+.1)))&1)==1;}
 `;
 export function skinMaterial(m, tex) {
   const prev = m.userData.patch; if (m.userData.bones) { m.userData.bones.value = tex; return; } const bones = m.userData.bones = { value: tex };
