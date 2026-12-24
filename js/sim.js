@@ -31,7 +31,7 @@ export function createBattle(opt = {}) {
   const rnd = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const R = (a, b) => a + rnd() * (b - a), pick = a => a[rnd() * a.length | 0];
   const map = MAPS[opt.map || 'castle'](), nav = buildNav(map), per = opt.per || 30, skill = opt.skill ?? .5;
-  const S = { map, nav, units: [], shots: [], items: [], fires: [], tickets: [0, 0], maxT: 0, time: 0, over: null, player: null, emit: opt.emit || (() => {}), inp: { mx: 0, mz: 0, yaw: 0, pitch: 0, run: false, crouch: false, atk: false, block: false }, per };
+  const S = { map, nav, units: [], shots: [], items: [], fires: [], tickets: [0, 0], maxT: 0, time: 0, over: null, player: null, emit: opt.emit || (() => {}), inp: { mx: 0, mz: 0, yaw: 0, pitch: 0, run: false, crouch: false, jump: 0, atk: false, block: false }, per };
   S.maxT = opt.tickets || Math.round(per * 9); S.tickets = [S.maxT, S.maxT];
   S.flags = map.flags.map((f, i) => { const D = nav.field(f.x, f.z); return { ...f, i, y: nav.h(f.x, f.z), own: -1, p: 0, D, cnt: [0, 0] }; }); // p: -1 Island .. +1 Coast
   const baseD = map.spawns.map(s => nav.field(s.x, s.z));
@@ -51,7 +51,7 @@ export function createBattle(opt = {}) {
     const u = { id: S.units.length, team, ai: true, x: 0, y: 0, z: 0, vx: 0, vz: 0, kx: 0, kz: 0, yaw: 0, pitch: 0, hp: 100, dead: true, deadT: 99, resp: 0, act: null, combo: 0, comboT: 0, block: false, blkT: 0, crouch: false, burn: 0, burnBy: null, inv: 0, r: .38, spd: 0, helm: [0, 1, 2, 3, 3][rnd() * 5 | 0], log: { fled: 0, post: 0, cruel: 0 }, flee: 0, shaken: false, skin: rnd(), hurtT: 0, cry: 0, kickT: 0, buff: 0, kills: 0, deaths: 0, score: 0, rel: 0, draw: 0, runN: false, tgt: null, thT: rnd() * .2, obj: -1, objT: 0, side: rnd() < .5 ? -1 : 1, atkCd: 0, skill: clamp(skill + R(-.2, .2), .05, .95), role: i % 4 === 3 ? 'guard' : 'attack', wantYaw: 0, mvx: 0, mvz: 0, wantRun: false, wantBlock: false, disarmed: false, stuck: 0 };
     kitFor(u, aiKit()); S.units.push(u); return u;
   }
-  function place(u, at) {
+  function place(u, at) { u.jy = u.jv = 0;
     let x = at.x, z = at.z; for (let k = 0; k < 40; k++) { const a = R(0, TAU), d = R(1, at.r || 10); x = at.x + Math.cos(a) * d * 1.4; z = at.z + Math.sin(a) * d * .7; if (!nav.blocked(x, z)) break; }
     if (nav.blocked(x, z)) { x = at.x; z = at.z; }
     Object.assign(u, { x, z, y: nav.h(x, z), vx: 0, vz: 0, kx: 0, kz: 0, hp: 100, dead: false, act: null, block: false, burn: 0, inv: 1.5, tgt: null, obj: -1, objT: 0, slot: 1, rel: 0, draw: 0, disarmed: false, buff: 0, crouch: false, wantSlot: 0, flee: 0, shaken: false });
@@ -218,14 +218,14 @@ export function createBattle(opt = {}) {
     const w = weap(u), k = u.act?.k; let mx = u.mvx, mz = u.mvz; const l = hyp(mx, mz); if (l > 1) { mx /= l; mz /= l; }
     const fwd = l > .1 ? Math.cos(adiff(Math.atan2(mx, mz), u.yaw)) : 0;
     u.runN = u.wantRun && l > .3 && fwd > .35 && !u.block && !u.crouch && (!k || k === 'atk') && !(ranged(u) && k === 'draw');
-    let sp = (u.runN ? 5.7 : 3.1) * (u.slot === 1 ? w.spd : 1.02) * (u.sec === 'shield' && u.slot === 2 ? 1.06 : 1);
+    let sp = (u.runN ? u.ai ? 5.7 : 7.3 : u.ai ? 3.1 : 3.8) * (u.slot === 1 ? w.spd : 1.02) * (u.sec === 'shield' && u.slot === 2 ? 1.06 : 1);
     if (u.crouch) sp *= .5; if (u.block) sp *= .62; if (fwd < -.2) sp *= .75; if (k === 'atk') sp *= .72; if (k === 'draw' || k === 'use') sp *= u.ai || k === 'use' ? .45 : .7; if (k === 'stun' || k === 'kick') sp *= .15; if (k === 'down') sp = 0; if (k === 'cry') sp *= .4; if (u.buff > 0) sp *= 1.08;
-    const c = 1 - Math.exp(-(l > .1 ? 7.5 : 10) * dt); u.vx += (mx * sp - u.vx) * c; u.vz += (mz * sp - u.vz) * c;
+    const c = 1 - Math.exp(-(u.jy ? 2 : u.ai ? l > .1 ? 7.5 : 10 : 14) * dt); u.vx += (mx * sp - u.vx) * c; u.vz += (mz * sp - u.vz) * c;
     const q = Math.exp(-7 * dt); u.kx *= q; u.kz *= q;
     tmp.x = u.x + (u.vx + u.kx) * dt; tmp.z = u.z + (u.vz + u.kz) * dt; nav.collide(tmp, u.r);
-    const ok = (x, z) => { const y = nav.h(x, z), d = hyp(x - u.x, z - u.z); return y > SEA + .15 && (y - u.y) < d * 1.25 + .02; };
+    const ok = (x, z) => { const y = nav.h(x, z), d = hyp(x - u.x, z - u.z); return y > SEA + .15 && (y - u.y + (u.jy || 0)) < d * 1.25 + .02; };
     if (!ok(tmp.x, tmp.z)) { if (ok(tmp.x, u.z)) tmp.z = u.z; else if (ok(u.x, tmp.z)) tmp.x = u.x; else { tmp.x = u.x; tmp.z = u.z; } }
-    const ox = u.x, oz = u.z; u.x = tmp.x; u.z = tmp.z; u.y = nav.h(u.x, u.z); u.spd = hyp(u.x - ox, u.z - oz) / dt;
+    const ox = u.x, oz = u.z; u.x = tmp.x; u.z = tmp.z; if (u.jy || u.jv) { u.jv -= 14 * dt; u.jy += u.jv * dt; if (u.jy <= 0) { u.jy = u.jv = 0; S.emit('land', { u }); } } u.y = nav.h(u.x, u.z) + (u.jy || 0); u.spd = hyp(u.x - ox, u.z - oz) / dt;
   }
   function separate() {
     for (const u of S.units) if (!u.dead) around(u.x, u.z, .95, (e, d) => { if (e.id <= u.id || d < .001) return; const m = u.r + e.r + .08; if (d < m) { const o = (m - d) * .5, ax = (e.x - u.x) / d * o, az = (e.z - u.z) / d * o; if (!nav.blocked(u.x - ax, u.z - az)) { u.x -= ax; u.z -= az; } if (!nav.blocked(e.x + ax, e.z + az)) { e.x += ax; e.z += az; } } });
@@ -286,6 +286,7 @@ export function createBattle(opt = {}) {
   function stepPlayer(p, dt) {
     const I = S.inp; p.mvx = I.mx; p.mvz = I.mz; p.wantRun = I.run; p.crouch = I.crouch && !I.run; p.pitch = I.pitch;
     if (p.act?.k !== 'down') { const cutting = p.act?.k === 'atk' && p.act.rel, lim = (cutting ? 3.2 : p.act?.k === 'stun' ? 5 : 13) * dt; p.yaw += clamp(adiff(I.yaw, p.yaw), -lim, lim); }
+    if (I.jump > 0) { I.jump -= dt; if (!p.jy && !p.jv && !p.block && !['down', 'stun', 'use', 'cry'].includes(p.act?.k)) { p.jv = 4.7; I.jump = 0; S.emit('jump', { u: p }); } }
     if (p.wantSlot && (!p.act || p.act.k === 'draw')) { A.slot(p, p.wantSlot); p.wantSlot = 0; } const rg = ranged(p); p.hold = I.atk;
     if (I.atkP > 0) { I.atkP -= dt; if (A.attack(p)) I.atkP = 0; }
     if (rg && p.act?.k === 'draw' && !I.atk && p.act.t >= p.act.dur * .7) A.loose(p);

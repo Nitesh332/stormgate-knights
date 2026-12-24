@@ -248,7 +248,7 @@ export class Army {
     if (limp && s.rag && !rise) { if (s.rag.done && s.hitN === (u.hitN || 0)) return; this.limp(row, u, s, dt, S); return; } // falling, or at rest
     const spd = u.dead || k === 'down' ? 0 : Math.hypot(u.vx, u.vz), c = Math.cos(u.yaw), sn = Math.sin(u.yaw);
     s.amp += (clamp(spd / 1.2, 0, 1) - s.amp) * (1 - Math.exp(-10 * dt)); if (spd > .3) { const lx = (u.vx * c - u.vz * sn) / spd, lz = (u.vx * sn + u.vz * c) / spd, q = 1 - Math.exp(-9 * dt); s.dirX += (lx - s.dirX) * q; s.dirZ += (lz - s.dirZ) * q; }
-    const run = clamp((spd - 2.6) / 2.6, 0, 1), stride = lerp(1.35, 2.5, run); s.ph += spd * dt / stride * Math.PI * 2; const ph = s.ph, amp = s.amp;
+    const run = clamp((spd - 2.6) / 2.6, 0, 1), stride = lerp(1.35, 2.5, run); s.ph += spd * (u.jy ? .2 : 1) * dt / stride * Math.PI * 2; const ph = s.ph, amp = s.amp;
     /* target for the weapon hand */
     let tgt = GUARD[wn], rate = 13; mixK(tgt, tgt, 0); if (run > .3 && !act && !u.block) { const r = wn === 'spear' ? K(-.27, -.2, .02, .05, .55, .85, -.1, .16) : wn === 'fists' ? K(-.24, -.08, .12 + Math.sin(ph) * .18, 0, .5, .9, 0, .18) : wn === 'longsword' ? K(-.26, -.12, .14, -.2, .8, -.45, -.2, .2) : K(-.33, -.18, .1 + Math.sin(ph) * .12, -.1, .8, .5, 0, .18); mixK(pk.slice(), r, run); }
     let pitch = 0, crouch = u.crouch ? .3 : 0, legKick = 0, headP = 0; if (rise) crouch = .42 * Math.sin(rise * Math.PI);
@@ -286,7 +286,7 @@ export class Army {
       if (i && cur[12] > .01) { fz = lerp(fz, .82, cur[12]); fy = lerp(fy, .85, cur[12]); fx = lerp(fx, -.03, cur[12]); tip = -.9 * cur[12]; }
       const T0 = F[B.thL + i * 3], S0 = F[B.shL + i * 3], Ft = F[B.ftL + i * 3], hip = P.at(t1, [sd * J.hip[0], J.hip[1] - J.pelvis[1], 0]); // P.p is world by now
       const foot = t2; root.at(foot, [fx, fy, fz]);
-      { const g = S.nav.h(foot.x, foot.z) - u.y; foot.y += clamp(g, -.3, .3); }
+      { const g = S.nav.h(foot.x, foot.z) - u.y + (u.jy || 0); foot.y += clamp(g, -.3, .3) + Math.min(1, (u.jy || 0) / .4) * (i ? .3 : .16); }
       pole.copy(root.z).addScaledVector(root.x, sd * .22); if (cur[9] > .1) pole.addScaledVector(root.x, sd * .2);
       this.ik(T0, S0, hip, foot, LTH, LSH, pole, 1); Ft.p.copy(foot); _q.setFromEuler(_e.set(tip * (u.kneel ? 1 : amp) + (i ? -.9 * cur[12] : 0) * .5, u.yaw + sd * .22 * stance, 0, 'YXZ')); Ft.quat(_q);
     }
